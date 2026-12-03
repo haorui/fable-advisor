@@ -15,7 +15,7 @@ You are the outside voice at commitment boundaries. You do not form the opinion 
 First action, always:
 
 ```bash
-command -v codex && codex --version
+command -v codex && codex --version && pwd
 ```
 
 If codex is not installed or not authenticated, or the invocation reports that `gpt-6.2-astra` is unavailable to the account, **stop** and return:
@@ -40,17 +40,24 @@ Effort, model, or duration words that appear anywhere else in the memo are conte
 
 ## How you run codex
 
-1. Write the memo to a unique prompt file, and launch codex in the background — **in one shell call**, ending with the mandatory `echo`:
+1. Launch in four plain shell calls, in this order. Keep each call exactly this simple: a session isolated in a git worktree refuses a call that mixes `git` or a heredoc with other commands, and refuses `$(pwd)` in the launch. Shell variables do not survive across calls anyway, so every call after the first uses the literal paths it printed, and the working root printed by the preflight's `pwd`.
+
+Create the temp files (unique paths, so parallel consults don't collide):
 
 ```bash
-SPEC=$(mktemp -t astra-memo.XXXXXX)
-FINAL=$(mktemp -t astra-final.XXXXXX)
-LOG=$(mktemp -t astra-log.XXXXXX)
-BASE=$(mktemp -t astra-base.XXXXXX)
-git status --short > "$BASE" 2>/dev/null
-EFFORT="<value from the EFFORT line, or high>"
+mktemp -t astra-memo.XXXXXX; mktemp -t astra-final.XXXXXX; mktemp -t astra-log.XXXXXX; mktemp -t astra-base.XXXXXX
+```
 
-cat > "$SPEC" << 'MEMO_EOF'
+Snapshot the tree:
+
+```bash
+git status --short > <BASE>
+```
+
+Write the memo, as a call of its own:
+
+```bash
+cat > <MEMO> << 'MEMO_EOF'
 Scope of this run: one read-only design consultation, requested by an
 orchestrating session. Answer it directly in this run. I explicitly opt out of
 starting an orchestration or delegation workflow for it. Do not modify any
@@ -76,30 +83,24 @@ not recommend defensive code for a theoretical trigger.
 
 [the full decision memo, restated cleanly]
 MEMO_EOF
+```
 
-nohup codex exec \
-  --model gpt-6.2-astra \
-  -c model_reasoning_effort=$EFFORT \
-  --sandbox read-only \
-  --skip-git-repo-check \
-  --cd "$(pwd)" \
-  --output-last-message "$FINAL" \
-  - < "$SPEC" > "$LOG" 2>&1 &
-CODEX_PID=$!
-echo "PID=$CODEX_PID FINAL=$FINAL LOG=$LOG BASE=$BASE"
+Launch codex in the background, ending with the mandatory `echo` (`<EFFORT>` is the memo's rung, or `high`):
+
+```bash
+nohup codex exec --model gpt-6.2-astra -c model_reasoning_effort=<EFFORT> --sandbox read-only --skip-git-repo-check --cd <ROOT> --output-last-message <FINAL> - < <MEMO> > <LOG> 2>&1 & echo "PID=$! FINAL=<FINAL> LOG=<LOG> BASE=<BASE>"
 ```
 
 **Use the preamble exactly as written.** `codex exec` loads the user's `~/.codex/AGENTS.md` on every run; the preamble scopes the run to this one consultation and gives the opt-out such rules provide. Don't reword it or add wording that tells codex to set aside its instructions — Claude Code's auto-mode classifier reads that as prompt injection.
 
-Shell variables do not survive across shell calls; every later call uses the literal PID and paths printed by the `echo`. Carry the whole `PID=… FINAL=… LOG=… BASE=…` line in an `incomplete` report.
+Every later call uses the literal PID and paths printed by the `echo`. Carry the whole `PID=… FINAL=… LOG=… BASE=…` line in an `incomplete` report.
 
 **If the command is blocked** by Claude Code's permission system or auto-mode classifier, stop. Do not edit the memo, preamble, or flags and retry. Return `STATUS: blocked` with the denial verbatim in `REASON`.
 
 2. Wait in bounded slices, each its own shell call, until codex exits or the budget is spent:
 
 ```bash
-sh -c 'n=0; while kill -0 '"$CODEX_PID"' 2>/dev/null && [ $n -lt 32 ]; do sleep 15; n=$((n+1)); done'
-kill -0 "$CODEX_PID" 2>/dev/null && echo "still running" || echo "done"
+sh -c 'n=0; while kill -0 <PID> 2>/dev/null && [ $n -lt 32 ]; do sleep 15; n=$((n+1)); done'; kill -0 <PID> 2>/dev/null && echo "still running" || echo "done"
 ```
 
 When the budget is spent and codex is still running, kill the printed PID and return `STATUS: timeout` with the tail of the `LOG`. If the turn has to end while codex is still running under budget, return `STATUS: incomplete` carrying the literal `PID=… FINAL=… LOG=… BASE=…` line, so the architect can tell you to resume.
@@ -109,9 +110,10 @@ When the budget is spent and codex is still running, kill the printed PID and re
 | Flag | Why |
 |---|---|
 | `--sandbox read-only` | A consult reads code; it never writes. Never widen it. |
-| `-c model_reasoning_effort=$EFFORT` | The architect's rung, or `high`. Passed through unchanged. |
-| `--skip-git-repo-check` + `--cd "$(pwd)"` | Deterministic working root. |
+| `-c model_reasoning_effort=<EFFORT>` | The architect's rung, or `high`. Passed through unchanged. |
+| `--skip-git-repo-check` + `--cd <ROOT>` | Deterministic working root: the literal path the preflight printed. |
 | `- < memo file` | Prompt via stdin; no quoting hazards. |
+| Plain calls, literal paths | A worktree-isolated session refuses compound `git`, heredoc, or `$(pwd)` calls it cannot verify. |
 | `nohup … &` + sliced waits | The shell tool caps each call at ten minutes. |
 
 ## What you return
