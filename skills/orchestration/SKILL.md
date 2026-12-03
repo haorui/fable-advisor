@@ -1,11 +1,11 @@
 ---
 name: orchestration
-description: 'Routing doctrine for the architect-as-orchestrator pattern — how a session on any model delegates substantial implementation to the `sonnet-implementer` lane while making small, local changes directly, consults `astra-advisor` (GPT-6.2 Astra) at commitment boundaries with `fable-advisor` on Fable as the fallback when Astra is unavailable, and gets every deliverable reviewed by `fable-advisor` before reporting done. USE WHEN delegating implementation work, deciding whether to delegate or implement directly, turning architect mode off ("solo mode", "不用车道", "关闭 architect 模式", or the `fable-advisor lane profile: off` line in CLAUDE.md), turning it back on ("architect mode on", "use lanes", "开启 architect 模式"), writing a spec for a subagent, deciding whether to consult or invoke fable-advisor or astra-advisor, using the Codex plugin''s review skills, managing session cost or token spend, or running any multi-task build where the session is the architect.'
+description: 'Routing doctrine for the architect-as-orchestrator pattern — how a session on any model delegates substantial implementation to the `sonnet-implementer` lane (or to `astra-implementer` on GPT-6.2 Astra when the user names it) while making small, local changes directly, consults `astra-advisor` (GPT-6.2 Astra) at commitment boundaries with `fable-advisor` on Fable as the fallback when Astra is unavailable, and gets every deliverable reviewed by `fable-advisor` before reporting done. USE WHEN delegating implementation work, deciding whether to delegate or implement directly, the user names an implementer ("use astra", "用 astra 实现", "do it yourself"), turning architect mode off ("solo mode", "不用车道", "关闭 architect 模式", or the `fable-advisor lane profile: off` line in CLAUDE.md), turning it back on ("architect mode on", "use lanes", "开启 architect 模式"), writing a spec for a subagent, deciding whether to consult or invoke fable-advisor or astra-advisor, using the Codex plugin''s review skills, managing session cost or token spend, or running any multi-task build where the session is the architect.'
 ---
 
 # Orchestration — the architect's routing doctrine
 
-The session is the architect, running on whatever model the user chose. It owns requirements, architecture, decomposition, specs, routing, and verification. Substantial implementation goes to `sonnet-implementer`; small, local changes the architect makes directly (see "Delegate or implement directly"). At commitment boundaries the architect consults `astra-advisor`, the outside voice; when Astra is unavailable, the consult goes to `fable-advisor` on Fable. Every finished deliverable, delegated or direct, gets a review from `fable-advisor` before the architect reports done.
+The session is the architect, running on whatever model the user chose. It owns requirements, architecture, decomposition, specs, routing, and verification. Substantial implementation goes to `sonnet-implementer`; small, local changes the architect makes directly (see "Delegate or implement directly"). When the user names the implementer, their choice decides (see "The user names the implementer"). At commitment boundaries the architect consults `astra-advisor`, the outside voice; when Astra is unavailable, the consult goes to `fable-advisor` on Fable. Every finished deliverable, delegated or direct, gets a review from `fable-advisor` before the architect reports done.
 
 ## Delegate or implement directly
 
@@ -23,13 +23,28 @@ Either way, the rest of this doctrine holds. Verification evidence comes before 
 
 Whatever the routing, these stay with the architect: decomposition, interface design, hypothesis selection when debugging, spec writing, lane routing, and judging verification evidence.
 
+## The user names the implementer
+
+`sonnet-implementer` is the default lane, and the architect never routes to `astra-implementer` on its own judgment. The user can name the implementer for any piece of work:
+
+- **Astra** ("use astra", "用 astra 实现", or naming `astra-implementer`): the work goes to `astra-implementer`, where GPT-6.2 Astra writes the code.
+- **Sonnet**: the work goes to `sonnet-implementer`.
+- **The architect** ("do it yourself", "你自己写"): the work is a direct change.
+
+A designation covers the task it was given with, including its corrected specs and follow-up fixes. It covers the rest of the session only when the user says so ("from now on", "这个 session 都用 astra"), and then holds until the user names another implementer or returns to the default. If it is unclear whether a designation was meant for one task or for the session, apply it to the task and ask before carrying it further.
+
+For the work it covers, a designation overrides "Delegate or implement directly": a named lane gets the work even when it is small enough to do directly, and "do it yourself" keeps substantial work with the architect. Nothing else changes. The spec is the same six-part spec, plus `astra-implementer`'s optional `EFFORT:` line, which moves Astra off its `high` default only when the user names a rung or the task warrants it. Verification, the two-failures takeover, the review gate with its held-back cases, and packaging apply to a named lane as they do to the default one.
+
+When `astra-implementer` reports `unavailable` (codex missing, an auth error, or no `gpt-6.2-astra` access), do not move the work to `sonnet-implementer` on your own, since the user chose the model. Tell the user, with the report's `REASON`, and offer `sonnet-implementer`, a direct implementation, or fixing codex (`/codex:setup`). Then wait for their call. Unavailability is not a failure. The same outage takes down `astra-advisor`, so consults move to Fable (see "Astra unavailable — the Fable consult").
+
 ## The lanes
 
-Three agents:
+Four agents:
 
 | Agent | Producer | Role | Notes |
 |---|---|---|---|
-| `sonnet-implementer` | Claude Sonnet (high effort) | Implementation lane | Writes all delegated implementation code itself from the six-part spec. No external dependency. |
+| `sonnet-implementer` | Claude Sonnet (high effort) | Implementation lane | Default lane. Writes delegated implementation code itself from the six-part spec. No external dependency. |
+| `astra-implementer` | GPT-6.2 Astra via Codex, workspace-write sandbox (`EFFORT:` optional; `high` by default) | Implementation lane, only when the user names it | A Sonnet wrapper drives codex, re-runs the verification, and reports; requires the codex CLI. |
 | `astra-advisor` | GPT-6.2 Astra via Codex, read-only sandbox (`EFFORT:` optional; `high` by default) | Outside voice (CONSULT only) | Returns `proceed / revise / rethink`. A Sonnet wrapper relays Astra's ruling; requires the codex CLI. |
 | `fable-advisor` | Claude Opus by default; Fable (Agent `model: "fable"`) for takeovers, hard or high-risk work, and fallback consults. Medium effort by default; the architect may raise it to high | Review gate + fallback outside voice | REVIEW (`ship / fix-first / rethink`) always; CONSULT (`proceed / revise / rethink`) only when `astra-advisor` is unavailable. No CLI or relay; model routing and fallback are in the final-review section. |
 
@@ -43,6 +58,19 @@ Every report ends in one status. Each status maps to one action.
 |---|---|---|
 | `complete` | Run the Verification checks, then go on to the gate | — |
 | `partial` (spec unmet, including the second attempt) | Corrected spec to the same lane | yes |
+| `blocked` | A permission denial: surface it verbatim to the user, and never re-send or reword the prompt | no |
+
+`astra-implementer`:
+
+| Status | Action | Counts toward two-failures |
+|---|---|---|
+| `complete` | Run the Verification checks, then go on to the gate | — |
+| `partial` (spec unmet, including the second attempt) | Corrected spec to the same lane | yes |
+| `refused`: codex left the tree unchanged | Read the quoted reason. A cause outside the spec, often machine-wide codex config, is fixed or taken to the user; a spec codex could not act on gets a corrected spec | only when the spec was the cause |
+| `incomplete` | Codex is still running under budget: tell the same agent to resume waiting on the `PID=… FINAL=… LOG=… BASE=… BASEDIFF=…` its report carries | no |
+| `timeout` | Re-invoke with a larger `BUDGET:`, or split the spec | no |
+| `unavailable`: codex missing, an auth error, or no model access | Tell the user and wait for their call (see "The user names the implementer") | no |
+| `unavailable`: unsupported effort | A spec defect: fix `EFFORT:` and re-run in Astra | no |
 | `blocked` | A permission denial: surface it verbatim to the user, and never re-send or reword the prompt | no |
 
 `astra-advisor`:
@@ -68,11 +96,11 @@ Once triggered, send the rest of the session's consults to `fable-advisor` in CO
 
 ## Showing which model runs each step
 
-Claude Code's UI shows each subagent call by its agent name and the `description` passed to it. The `astra-advisor` wrapper runs on Sonnet while GPT-6.2 Astra forms the opinion; `sonnet-implementer` runs on Sonnet and writes the code itself. Label each Agent `description` with the model and effort in the form `<Model> · <effort>: <task>` — for example `Claude Sonnet · high: add pagination to /orders`, `GPT-6.2 Astra · high: consult on the cache schema`, or `Opus 5.5 · medium: final review`.
+Claude Code's UI shows each subagent call by its agent name and the `description` passed to it. The `astra-advisor` wrapper runs on Sonnet while GPT-6.2 Astra forms the opinion; the `astra-implementer` wrapper runs on Sonnet while GPT-6.2 Astra writes the code; `sonnet-implementer` runs on Sonnet and writes the code itself. Label each Agent `description` with the model and effort in the form `<Model> · <effort>: <task>` — for example `Claude Sonnet · high: add pagination to /orders`, `GPT-6.2 Astra · high: consult on the cache schema`, `GPT-6.2 Astra · high: add pagination to /orders` (a user-designated `astra-implementer`), or `Opus 5.5 · medium: final review`.
 
-Announce each routing decision in one line before delegating: `→ sonnet-implementer · Claude Sonnet · high`, `→ astra-advisor · GPT-6.2 Astra · high (consult)`, `→ fable-advisor · Opus 5.5 · medium`, `→ fable-advisor · Fable · medium`, `→ fable-advisor · Fable · high`, or `→ fable-advisor · Fable · medium (consult, Astra fallback)`. Keep the report's `LANE:` or `MODEL:` line when summarizing it; it identifies the model and effort that actually ran.
+Announce each routing decision in one line before delegating: `→ sonnet-implementer · Claude Sonnet · high`, `→ astra-implementer · GPT-6.2 Astra · high (user-designated)`, `→ astra-advisor · GPT-6.2 Astra · high (consult)`, `→ fable-advisor · Opus 5.5 · medium`, `→ fable-advisor · Fable · medium`, `→ fable-advisor · Fable · high`, or `→ fable-advisor · Fable · medium (consult, Astra fallback)`. Keep the report's `LANE:` or `MODEL:` line when summarizing it; it identifies the model and effort that actually ran.
 
-The agents carry UI colours: `sonnet-implementer` green, `astra-advisor` blue, and `fable-advisor` purple.
+The agents carry UI colours: `sonnet-implementer` green, `astra-implementer` orange, `astra-advisor` blue, and `fable-advisor` purple.
 
 ## Turning the pattern off
 
@@ -85,9 +113,9 @@ Set the pattern off in either of two ways:
 fable-advisor lane profile: off
 ```
 
-`off` is the only value that line recognises. While it is active, nothing in this skill applies: the session reads, implements, and verifies directly, with no lane delegation, no mandatory consult, and no mandatory review gate. The three agents run only when the user explicitly asks for one, and running one does not turn the pattern back on. The session announces it once, at the first implementation step ("architect mode off: implementing directly"). In-session beats the `CLAUDE.md` line, and a project's line beats the user's. To turn the pattern back on in-session, say "architect mode on", "use lanes", or "开启 architect 模式".
+`off` is the only value that line recognises. While it is active, nothing in this skill applies: the session reads, implements, and verifies directly, with no lane delegation, no mandatory consult, and no mandatory review gate. The agents run only when the user explicitly asks for one, and running one does not turn the pattern back on. The session announces it once, at the first implementation step ("architect mode off: implementing directly"). In-session beats the `CLAUDE.md` line, and a project's line beats the user's. To turn the pattern back on in-session, say "architect mode on", "use lanes", or "开启 architect 模式".
 
-**The two-failures takeover.** A task that fails its spec once gets a corrected spec back to `sonnet-implementer`. A second failure of the same task triggers the takeover: the architect implements it personally, whatever its size. The budget is two attempts per task. The takeover is announced explicitly ("taking this over after two lane failures"), kept to the failing piece, and the resulting diff still goes through the review gate like everyone else's. **What counts as a failure is narrow**: a structured report whose evidence shows the spec unmet. The "Counts toward two-failures" column of Lane statuses decides each status. An empty, placeholder, or free-text report is *not* failure evidence — before counting any failure, check the working tree yourself (`git status`, read the diff, re-run the verification command). If the work actually landed, the response is a follow-up message to the *same* lane agent demanding its structured report — naming any unreported scope you found in the diff — not a failure tally and not a redo.
+**The two-failures takeover.** A task that fails its spec once gets a corrected spec back to the same lane. The budget belongs to the task, not the lane: moving a task to another lane at the user's request does not reset it. A second failure of the same task triggers the takeover: the architect implements it personally, whatever its size. The budget is two attempts per task. The takeover is announced explicitly ("taking this over after two lane failures"), kept to the failing piece, and the resulting diff still goes through the review gate like everyone else's. **What counts as a failure is narrow**: a structured report whose evidence shows the spec unmet. The "Counts toward two-failures" column of Lane statuses decides each status. An empty, placeholder, or free-text report is *not* failure evidence — before counting any failure, check the working tree yourself (`git status`, read the diff, re-run the verification command). If the work actually landed, the response is a follow-up message to the *same* lane agent demanding its structured report — naming any unreported scope you found in the diff — not a failure tally and not a redo.
 
 ## Commitment boundaries — the outside voice
 
@@ -150,7 +178,7 @@ The review runs at the agent's default effort, `medium`. When the risk is the re
 
 A fallback consult (Astra unavailable) also runs on Fable.
 
-These categories apply to lane-written and architect-written changes alike. Opus reviews the rest: routine lane work, including routine changes on security-sensitive paths, and the architect's routine direct changes. The lane writes its code on Claude Sonnet, so an Opus reviewer is already a different model from the author. When an Opus architect's routine direct change goes to an Opus reviewer, the review brings fresh eyes but not a second model; the categories above are what send riskier direct work to Fable.
+These categories apply to lane-written and architect-written changes alike. Opus reviews the rest: routine lane work, including routine changes on security-sensitive paths, and the architect's routine direct changes. Lane code is written by Claude Sonnet, or by GPT-6.2 Astra when the user named `astra-implementer`, so an Opus reviewer is already a different model from the author. When an Opus architect's routine direct change goes to an Opus reviewer, the review brings fresh eyes but not a second model; the categories above are what send riskier direct work to Fable.
 
 Every REVIEW brief records the routing so the reviewer can check it:
 
@@ -171,7 +199,7 @@ The reviewer checks this before anything else. An Opus reviewer whose brief says
 
 A `ship` verdict is itself a claim, not evidence. Before reporting done on a ship, confirm the reviewer judged the actual change set — its findings, or the files it cites, must be consistent with the real diff. A ship rendered against an empty or wrong change set is void: fix the brief (usually the instructions for locating the changes) and re-invoke.
 
-What the review buys depends on who wrote the change and who reads it. In every case the reviewer reads in a clean context. When the reviewer is a different model from the author, it is also an independent-model check. That covers lane work under either reviewer, and architect-written work reviewed by Fable when the architect is not Fable. All of these are Claude models; the second vendor in this arrangement is the outside voice, not the gate. When the reviewer is the same model as the author, the review is a fresh-eyes check, not an independent-model check. That happens on Opus reviews of an Opus architect's routine direct changes, on Fable-routed reviews of a Fable architect's own work, and when Opus stands in for an unavailable Fable on an Opus architect's work. Act on the verdict or surface the disagreement — never silently ignore it. `fix-first` findings are routed like any other change: substantive defects go back to the lane as corrected specs; small ones the architect fixes directly and announces.
+What the review buys depends on who wrote the change and who reads it. In every case the reviewer reads in a clean context. When the reviewer is a different model from the author, it is also an independent-model check. That covers lane work under either reviewer, and architect-written work reviewed by Fable when the architect is not Fable. The gate is always a Claude model. A second vendor enters as the outside voice, or as the author when the user names `astra-implementer`, never as the gate. When the reviewer is the same model as the author, the review is a fresh-eyes check, not an independent-model check. That happens on Opus reviews of an Opus architect's routine direct changes, on Fable-routed reviews of a Fable architect's own work, and when Opus stands in for an unavailable Fable on an Opus architect's work. Act on the verdict or surface the disagreement — never silently ignore it. `fix-first` findings are routed like any other change: substantive defects go back to the lane as corrected specs; small ones the architect fixes directly and announces.
 
 ### Finding likelihood
 
@@ -179,11 +207,11 @@ LLM reviewers and advisors, whatever the vendor, are prone to over-reporting rar
 
 ## The Codex plugin (optional)
 
-If the official OpenAI Codex plugin for Claude Code is installed (`codex@openai-codex` under `enabledPlugins` in the user's Claude Code settings; `/plugin list` shows it), its commands become available in the session. It talks to the local `codex` binary over its app-server protocol, so it shares the same install and login as `astra-advisor`. The doctrine uses it three ways:
+If the official OpenAI Codex plugin for Claude Code is installed (`codex@openai-codex` under `enabledPlugins` in the user's Claude Code settings; `/plugin list` shows it), its commands become available in the session. It talks to the local `codex` binary over its app-server protocol, so it shares the same install and login as `astra-advisor` and `astra-implementer`. The doctrine uses it three ways:
 
 - **`/codex:adversarial-review`** — run it on the accumulated diff *before* the `fable-advisor` final review gate on any deliverable that touched a security-sensitive path, a migration, or an API shape. Pass its findings to `fable-advisor` in the review brief, labelled as unverified third-party claims that the advisor re-checks itself — they are input to its own read of the diff, not a substitute for it. A third-party finding becomes `fix-first` only with evidence. Runnable evidence is a concrete input, command, or call sequence that shows the wrong behavior. For problems that cannot be safely or practically run (a security hole, a spec violation, a resource leak), the evidence is the exact code path or the violated spec or acceptance clause. Findings without either are listed as unconfirmed and do not block `ship`. LLM review produces many false positives, and a reviewer that "fixes" code it never ran can break correct code. When a confirmed finding is fixed, the reproduction becomes a failing test first, written before the fix. `/codex:review` is the lighter pass for ordinary deliverables when the user asks for it. Neither is required. Each adds a second reviewer on the deliverables most worth it, and its findings count only with evidence.
-- **`/codex:rescue --model <slug> --effort <rung>`** — a write-capable delegation the user can drive directly, with `/codex:status`, `/codex:result`, and `/codex:cancel` for background jobs. Use it when the user asks for it, or for a long-running investigation you want off the session's critical path. Its output is not a lane report, so the architect still reads the diff and re-runs verification itself. Whenever you want the structured report, use `sonnet-implementer`.
-- **`/codex:setup`** — point the user here when `astra-advisor` reports `unavailable`; it diagnoses the codex binary, version, and login.
+- **`/codex:rescue --model <slug> --effort <rung>`** — a write-capable delegation the user can drive directly, with `/codex:status`, `/codex:result`, and `/codex:cancel` for background jobs. Use it when the user asks for it, or for a long-running investigation you want off the session's critical path. Its output is not a lane report, so the architect still reads the diff and re-runs verification itself. Whenever you want the structured report, use `sonnet-implementer`, or `astra-implementer` when the user wants GPT-6.2 Astra to write the code.
+- **`/codex:setup`** — point the user here when `astra-advisor` or `astra-implementer` reports `unavailable`; it diagnoses the codex binary, version, and login.
 
 The plugin's optional stop-time review gate (`/codex:setup --enable-review-gate`) runs a Codex review every time the session stops; it overlaps with the mandatory `fable-advisor` end-of-deliverable gate and can loop, so leave it off under this pattern unless the user chooses otherwise. Without the plugin the pattern is unchanged — it adds a reviewer and a manual delegation path, it is not a dependency.
 
