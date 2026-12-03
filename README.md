@@ -9,7 +9,7 @@ Claude Code lets each subagent run on a different model from the session. This p
 | Agent | Producer | Role | Lane |
 |---|---|---|---|
 | `sonnet-implementer` | **Claude Sonnet** (high effort) | Writes delegated implementation code itself from the six-part spec; no external dependency | Implementation lane (default) |
-| `astra-implementer` | **GPT-6.2 Astra** (`gpt-6.2-astra` via the Codex CLI, workspace-write sandbox, `high` effort by default) | Drives codex to write the code from the same spec, re-runs the verification, and reports | Implementation lane, only when you name it; requires the Codex CLI |
+| `astra-implementer` | **GPT-6.2 Astra** (`gpt-6.2-astra` via the Codex CLI, workspace-write sandbox, `high` effort by default; an optional `MODEL:` line runs another codex model you name) | Drives codex to write the code from the same spec, re-runs the verification, and reports | Implementation lane, only when you name it; requires the Codex CLI |
 | `astra-advisor` | **GPT-6.2 Astra** (`gpt-6.2-astra` via the Codex CLI, read-only sandbox, `high` effort by default) | Outside voice; CONSULT returns proceed / revise / rethink | Commitment boundaries; requires the Codex CLI; Fable stands in when it is unavailable |
 | `fable-advisor` | **Claude Opus** by default; **Fable** (`model: "fable"`) for takeovers, hard or high-risk work, and fallback consults (medium effort by default, high when the architect raises it) | Review gate; REVIEW returns ship / fix-first / rethink | Final review of every deliverable; no CLI or relay; Opus stands in when Fable is unavailable |
 
