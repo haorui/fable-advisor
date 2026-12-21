@@ -156,6 +156,12 @@ Bug fixes and refactors carry steps of their own that the spec contract does not
 
 Independent specs (no shared files, no ordering dependency) launch as parallel agents in a single message. Sequential chains and single-file surgery stay serial.
 
+Agents share the main working tree unless told otherwise, and parallel lanes would then share build output, caches, and the app they drive with `run`. So a parallel batch runs isolated:
+
+1. **Isolate each lane.** Pass `isolation: "worktree"` on every Agent call in the batch. The harness creates the worktree and its branch, returns their path and name at the end of the lane's result, and removes a worktree whose lane changed nothing. A single lane still runs in the main tree.
+2. **Commit what the lanes build on first.** A worktree starts from HEAD and does not see uncommitted changes in the main tree. Before launching, commit the work the specs depend on (re-running its verification first, as for any commit before the gate).
+3. **Bring the results back.** Run the Verification consistency check on each lane in its own worktree (`git -C <worktree path>`), re-run its verification there, then commit the lane's change there (the rule for a commit before the gate). Cherry-pick the lane commits onto the feature branch one at a time, and re-run every lane's verification on the combined tree: two changes can apply cleanly and still conflict in behavior. Then remove each lane's worktree and branch (`git worktree remove`, `git branch -D`). The review gate reviews the combined change, with each lane's held-back cases run against it.
+
 ## The final review — mandatory
 
 Keep the review as the last item of the todo list for every deliverable, and mark it done only when the verdict is in.
