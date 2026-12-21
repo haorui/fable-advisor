@@ -148,11 +148,17 @@ A spec you can't finish writing is a signal the decision isn't made yet — that
 
 An acceptance list the architect can't write before implementation is the same signal — the outcome hasn't been decided, and handing that to the lane means the lane will define done for itself, which is exactly what the list exists to prevent. Keep the list at the level of behaviors, not test cases — the concrete inputs and expected outputs used to check each item are the architect's to hold back for the review (see the final-review section).
 
+## Task playbooks
+
+Bug fixes and refactors carry steps of their own that the spec contract does not prompt for: reproduce first and write the failing test before the fix; pin current behavior and keep mechanical and logical changes apart. When the task is one of these, read `references/playbooks.md` in this skill's folder before writing the spec, and copy the matching playbook's steps into the todo list. Other tasks follow the normal flow.
+
 ## Parallelism
 
 Independent specs (no shared files, no ordering dependency) launch as parallel agents in a single message. Sequential chains and single-file surgery stay serial.
 
 ## The final review — mandatory
+
+Keep the review as the last item of the todo list for every deliverable, and mark it done only when the verdict is in.
 
 **Always, once, at the end of a deliverable:** invoke `fable-advisor`, the review gate, with the stated goal, the constraints, and where to find the changes. It reads the accumulated diff with fresh eyes, judged against the goal rather than the conversation, and returns ship / fix-first / rethink. The architect does not report done before this review. **The architect never substitutes its own self-review for the gate** — the gate is an agent invocation with a returned verdict, or it did not happen. `astra-advisor` is not a review gate; a consult never stands in for it.
 
