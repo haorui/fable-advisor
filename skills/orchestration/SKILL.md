@@ -142,7 +142,7 @@ Implementers share none of your conversation context. Every delegation prompt ca
 3. **Interfaces** — signatures, types, or API shapes the code must match
 4. **Constraints** — project conventions, things not to touch
 5. **Acceptance** — the observable behaviors that define done, one line each in "given X → Y" form, written by the architect before any lane starts. Every item must be checkable from outside the implementation (a command, an HTTP call, a CLI invocation, a file on disk). This list is the standard the deliverable is measured against; it goes to the implementer and, verbatim, to the reviewer.
-6. **Verification** — the command(s) that prove the acceptance items hold
+6. **Verification** — the command(s) that prove the acceptance items hold, plus a `run:` line naming the acceptance items whose behavior only shows in the running app (a page, a CLI session, a live endpoint). The lane and the reviewer check those by driving the real app with Claude Code's built-in `run` skill. Omit the line when there is no app to drive.
 
 A spec you can't finish writing is a signal the decision isn't made yet — that's architect work, not a reason to hand the ambiguity to the lane.
 
@@ -161,7 +161,7 @@ There is one kind of review. What the brief carries depends on **who wrote the c
 - **Every brief** carries:
   - the stated goal and the constraints;
   - the acceptance list: the spec's, verbatim, or for a direct change the criteria the architect set;
-  - the verification command;
+  - the verification command, and the spec's `run:` line when it has one;
   - where to find the changes;
   - the routing lines below.
 - **Lane-written code** (any deliverable containing a lane diff) also carries held-back cases: one to three concrete inputs with expected outputs, chosen by the architect and never shown to the implementer, which the reviewer runs before reading the diff. An implementer that has seen the exact checks can satisfy the checks without satisfying the behavior; cases it never saw measure the behavior. When the deliverable has no black-box surface (a pure internal refactor, say), the architect says so in the brief instead of inventing cases.
@@ -225,6 +225,8 @@ Reports are claims, not evidence, so the same diff is checked by three parties. 
 - The quoted VERIFIED output must be consistent with that diff: the test names, counts, and files it mentions exist in the change.
 
 The architect still re-runs the verification command itself in three cases. The first is before writing a spec that builds on this lane's result, because a bad result must not become the next task's foundation. The second is before any commit made ahead of the gate. The third is before counting a failure (see the two-failures takeover). For direct changes, the architect runs verification itself, since no lane did. "Should work", "tests should pass", or a report with no command output means the task is not done. The lane's ACCEPTANCE block must account for every acceptance item; an item marked unmet, or a report whose VERIFIED block quotes a command run without an ACCEPTANCE block mapping it to the items, means the task is not done. A lane that reports a spec gap gets a corrected spec, not a "use your judgment".
+
+**Driving the real app.** The implementation lane and the review gate carry the Skill tool for one skill, the built-in `run`, which launches the project's app and drives it the way a user would. It first looks for a project skill under `.claude/skills/` that describes launching this app and follows it; otherwise it applies a pattern for the project type (CLI, server or API, TUI, desktop GUI, browser, library). For each item on the spec's `run:` line, `sonnet-implementer` iterates (implement, drive the app, fix) until the item holds, and its ACCEPTANCE line quotes what it observed in the running app. The reviewer drives the same items again. `not-checkable-by-command` is left for items that neither a command nor `run` can reach; the architect still decides whether those gate. When `run` keeps rediscovering how to launch the same project, suggest the user run `/run-skill-generator`, which commits a project skill that `run` then reuses.
 
 
 **Packaging is the architect's.** No lane commits — a lane's report describes a verified working tree, not a commit. Once the gate has ruled `ship`, you write the commit. A commit you need before the gate (to hand the next spec a clean base, say) waits until you have re-run the verification yourself. Either way: the party that accepts the work records it, and commit granularity and message conventions were yours to set in the spec anyway. Never write "commit it yourself" into a spec.
