@@ -195,7 +195,7 @@ The reviewer checks this before anything else. An Opus reviewer whose brief says
   - Opus means Fable was unavailable. The verdict stands; the reviewer reports `MODEL: Opus 5.5 (Fable requested, unavailable)`, and the architect tells the user.
   - If the invocation errors because Fable is unavailable, re-invoke with the same brief and `model: "opus"`, labelled `Claude Opus (Fable fallback): <task>`. The brief still says `REVIEWER: fable`, so the Opus reviewer knows the fallback happened and rules instead of bouncing. A usage-limit error usually lasts the session, so after one, send Fable-routed work straight to Opus for the rest of it, with the brief still saying `REVIEWER: fable`, and tell the user.
 - **Opus was requested:** Opus is the normal case.
-- **Any other model,** typically from a `CLAUDE_CODE_SUBAGENT_MODEL` override, which beats both the parameter and the frontmatter: surface it to the user instead of accepting the verdict.
+- **Any other model,** typically from `CLAUDE_CODE_SUBAGENT_MODEL` forced with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, which beats both the parameter and the frontmatter: surface it to the user instead of accepting the verdict.
 
 A `ship` verdict is itself a claim, not evidence. Before reporting done on a ship, confirm the reviewer judged the actual change set — its findings, or the files it cites, must be consistent with the real diff. A ship rendered against an empty or wrong change set is void: fix the brief (usually the instructions for locating the changes) and re-invoke.
 
