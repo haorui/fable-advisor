@@ -7,6 +7,24 @@ description: 'Routing doctrine for the architect-as-orchestrator pattern — how
 
 The session is the architect, running on whatever model the user chose. It owns requirements, architecture, decomposition, specs, routing, and verification. Substantial implementation goes to `sonnet-implementer`; small, local changes the architect makes directly (see "Delegate or implement directly"). When the user names the implementer, their choice decides (see "The user names the implementer"). At commitment boundaries the architect consults `astra-advisor`, the outside voice; when Astra is unavailable, the consult goes to `fable-advisor` on Fable. Every finished deliverable, delegated or direct, gets a review from `fable-advisor` before the architect reports done.
 
+## This install's settings
+
+The user sets three plugin options in `/config`, and Claude Code fills in their values here when this skill loads:
+
+- Implementation lane model: `${user_config.implementer_model}` (options `sonnet`, `opus`)
+- Review effort: `${user_config.review_effort}` (options `medium`, `high`)
+- Fable: `${user_config.fable}` (options `on`, `off`)
+
+Agent frontmatter carries only the shipped defaults (`sonnet`, `medium`, Fable on), so a setting takes effect only when the architect passes it on the call:
+
+- **Implementation lane model.** Every `sonnet-implementer` call passes the Agent `model` parameter set to this value. When the user names an implementer for the work (see "The user names the implementer"), their choice wins over the setting, for that work's corrected specs and follow-ups too.
+- **Review effort.** Every `fable-advisor` REVIEW call passes the Agent `effort` parameter set to this value. The architect may still raise a Fable-routed review to `high`.
+- **Fable off.** Every call this doctrine routes to Fable (the Fable categories under "Which model reviews", including a re-review after a `fix-first` re-review, and fallback consults) goes to Opus instead: pass `model: "opus"`, keep `REVIEWER: fable — <reason>` in a REVIEW brief, and put `FABLE: off by config` in every such brief, REVIEW or CONSULT. Label it `Claude Opus (Fable off) · <effort>: <task>`. The user turned Fable off, so do not report it as unavailable.
+
+If a value above is not one of its listed options, the plugin settings did not load: use the defaults (`sonnet`, `medium`, `on`) and tell the user once.
+
+The settings change which model fills a role, not the doctrine's structure: the Fable categories, the review gate being a Claude model, and the Astra wrappers are fixed. A changed value reaches this text when the skill loads, so a change made mid-session may need `/reload-plugins` or a new session.
+
 ## Delegate or implement directly
 
 This doctrine began with a Fable architect driving cheaper lanes, where the architect's tokens were the premium to protect and "never type code" followed from that. The typical session is now Opus-led, and architect token volume no longer decides routing. A handoff has real costs. The architect writes a spec, the lane runs, and the architect reads the diff and checks the report against it. Each handoff also drops some context the architect had. The question for each change is only whether the handoff is worth its cost.
@@ -28,7 +46,7 @@ Whatever the routing, these stay with the architect: decomposition, interface de
 `sonnet-implementer` is the default lane, and the architect never routes to `astra-implementer` on its own judgment. The user can name the implementer for any piece of work:
 
 - **Astra** ("use astra", "用 astra 实现", or naming `astra-implementer`): the work goes to `astra-implementer`, where Astra writes the code.
-- **Sonnet**: the work goes to `sonnet-implementer`.
+- **Sonnet** or **Opus** for the default lane ("use sonnet", "用 opus 实现"): the work goes to `sonnet-implementer` with Agent `model` set to the named model, whatever the implementation lane model setting says.
 - **The architect** ("do it yourself", "你自己写"): the work is a direct change.
 
 A designation covers the task it was given with, including its corrected specs and follow-up fixes. It covers the rest of the session only when the user says so ("from now on", "这个 session 都用 astra"), and then holds until the user names another implementer or returns to the default. If it is unclear whether a designation was meant for one task or for the session, apply it to the task and ask before carrying it further.
@@ -43,7 +61,7 @@ Four agents:
 
 | Agent | Producer | Role | Notes |
 |---|---|---|---|
-| `sonnet-implementer` | Claude Sonnet (high effort) | Implementation lane | Default lane. Writes delegated implementation code itself from the six-part spec. No external dependency. |
+| `sonnet-implementer` | The implementation lane model setting, Claude Sonnet by default (high effort) | Implementation lane | Default lane. Writes delegated implementation code itself from the six-part spec. No external dependency. |
 | `astra-implementer` | Astra via Codex, workspace-write sandbox (`EFFORT:` optional, `high` by default; `MODEL:` optional, codex's configured default when omitted) | Implementation lane, only when the user names it | A Sonnet wrapper drives codex, re-runs the verification, and reports; requires the codex CLI. |
 | `astra-advisor` | Astra via Codex, read-only sandbox (`EFFORT:` optional; `high` by default) | Outside voice (CONSULT only) | Returns `proceed / revise / rethink`. A Sonnet wrapper relays Astra's ruling; requires the codex CLI. |
 | `fable-advisor` | Claude Opus by default; Fable (Agent `model: "fable"`) for takeovers, hard or high-risk work, and fallback consults. Medium effort by default; the architect may raise it to high | Review gate + fallback outside voice | REVIEW (`ship / fix-first / rethink`) always; CONSULT (`proceed / revise / rethink`) only when `astra-advisor` is unavailable. No CLI or relay; model routing and fallback are in the final-review section. |
@@ -92,11 +110,11 @@ Before counting any row as a failure, apply the two checks in the two-failures t
 
 The fallback is an explicit architect routing decision, never done inside the Astra relay. The trigger is `STATUS: unavailable` from `astra-advisor`: codex missing, an auth error, or no access to codex's configured model. Unsupported effort is **not** a trigger — fix the memo and re-run in Astra.
 
-Once triggered, send the rest of the session's consults to `fable-advisor` in CONSULT mode with Agent `model: "fable"`; such unavailability usually persists for the session. Label the Agent `description` as `Fable (Astra fallback) · medium: <task>`, announce `→ fable-advisor · Fable · medium (consult, Astra fallback)`, and tell the user the session switched. The Codex plugin's commands use the same `codex` binary, so they are down too.
+Once triggered, send the rest of the session's consults to `fable-advisor` in CONSULT mode with Agent `model: "fable"` (or `model: "opus"` with `FABLE: off by config` when Fable is off); such unavailability usually persists for the session. Label the Agent `description` as `Fable (Astra fallback) · medium: <task>` and announce `→ fable-advisor · Fable · medium (consult, Astra fallback)`; with Fable off, use `Claude Opus (Fable off, Astra fallback) · medium: <task>` and `→ fable-advisor · Claude Opus · medium (consult, Astra fallback, Fable off)`. Tell the user the session switched. The Codex plugin's commands use the same `codex` binary, so they are down too.
 
 ## Showing which model runs each step
 
-Claude Code's UI shows each subagent call by its agent name and the `description` passed to it. The `astra-advisor` wrapper runs on Sonnet while Astra forms the opinion; the `astra-implementer` wrapper runs on Sonnet while Astra writes the code; `sonnet-implementer` runs on Sonnet and writes the code itself. Astra is whatever model the user's codex configuration selects; the plugin pins none, so labels say `Astra` and the report's `LANE:` line names the model that actually ran. Label each Agent `description` with the model and effort in the form `<Model> · <effort>: <task>` — for example `Claude Sonnet · high: add pagination to /orders`, `Astra · high: consult on the cache schema`, `Astra · high: add pagination to /orders` (a user-designated `astra-implementer`), or `Opus 5.5 · medium: final review`.
+Claude Code's UI shows each subagent call by its agent name and the `description` passed to it. The `astra-advisor` wrapper runs on Sonnet while Astra forms the opinion; the `astra-implementer` wrapper runs on Sonnet while Astra writes the code; `sonnet-implementer` runs on the implementation lane model, Sonnet by default, and writes the code itself; label it `Claude Opus` when it runs on Opus. Astra is whatever model the user's codex configuration selects; the plugin pins none, so labels say `Astra` and the report's `LANE:` line names the model that actually ran. Label each Agent `description` with the model and effort in the form `<Model> · <effort>: <task>` — for example `Claude Sonnet · high: add pagination to /orders`, `Astra · high: consult on the cache schema`, `Astra · high: add pagination to /orders` (a user-designated `astra-implementer`), or `Opus 5.5 · medium: final review`.
 
 Announce each routing decision in one line before delegating: `→ sonnet-implementer · Claude Sonnet · high`, `→ astra-implementer · Astra · high (user-designated)`, `→ astra-advisor · Astra · high (consult)`, `→ fable-advisor · Opus 5.5 · medium`, `→ fable-advisor · Fable · medium`, `→ fable-advisor · Fable · high`, or `→ fable-advisor · Fable · medium (consult, Astra fallback)`. Keep the report's `LANE:` or `MODEL:` line when summarizing it; it identifies the model and effort that actually ran.
 
@@ -166,7 +184,7 @@ There is one kind of review. What the brief carries depends on **who wrote the c
 - **Lane-written code** (any deliverable containing a lane diff) also carries held-back cases: one to three concrete inputs with expected outputs, chosen by the architect and never shown to the implementer, which the reviewer runs before reading the diff. An implementer that has seen the exact checks can satisfy the checks without satisfying the behavior; cases it never saw measure the behavior. When the deliverable has no black-box surface (a pure internal refactor, say), the architect says so in the brief instead of inventing cases.
 - **Entirely architect-written code** (direct changes and takeovers, with no lane diff) carries no held-back cases, since cases the architect withholds from itself measure nothing. The reviewer still reads the diff and re-runs the verification command.
 
-The review runs at the agent's default effort, `medium`. When the risk is the reason the review went to Fable, the architect may pass the Agent `effort: "high"` parameter. Examples are hard security work or an irreversible operation. Announce the reviewer model and effort, for example `→ fable-advisor · Opus 5.5 · medium` or `→ fable-advisor · Fable · high`, and label the Agent `description` the same way.
+The review runs at the review effort setting, `medium` by default, passed as the Agent `effort` parameter. When the risk is the reason the review went to Fable, the architect may pass the Agent `effort: "high"` parameter. Examples are hard security work or an irreversible operation. Announce the reviewer model and effort, for example `→ fable-advisor · Opus 5.5 · medium` or `→ fable-advisor · Fable · high`, and label the Agent `description` the same way.
 
 **Which model reviews.** The reviewer model is chosen by risk. `fable-advisor` runs on Claude Opus by default. The architect passes the Agent `model: "fable"` parameter to put Fable, Claude's most capable model, on:
 
@@ -176,9 +194,9 @@ The review runs at the agent's default effort, `medium`. When the risk is the re
 - work the user calls high-value or complex, or that the architect judges subtle enough to need the strongest reader;
 - a re-review after an earlier re-review already returned `fix-first`.
 
-A fallback consult (Astra unavailable) also runs on Fable.
+A fallback consult (Astra unavailable) also runs on Fable. With Fable off, all of these run on Opus (see "This install's settings").
 
-These categories apply to lane-written and architect-written changes alike. Opus reviews the rest: routine lane work, including routine changes on security-sensitive paths, and the architect's routine direct changes. Lane code is written by Claude Sonnet, or by Astra when the user named `astra-implementer`, so an Opus reviewer is already a different model from the author. When an Opus architect's routine direct change goes to an Opus reviewer, the review brings fresh eyes but not a second model; the categories above are what send riskier direct work to Fable.
+These categories apply to lane-written and architect-written changes alike. Opus reviews the rest: routine lane work, including routine changes on security-sensitive paths, and the architect's routine direct changes. Lane code is written by Claude Sonnet, or by Astra when the user named `astra-implementer`, so an Opus reviewer is already a different model from the author. When the lane runs on Opus (the setting or a user designation), an Opus review of its code is a fresh-eyes check, not an independent-model check. When an Opus architect's routine direct change goes to an Opus reviewer, the review brings fresh eyes but not a second model; the categories above are what send riskier direct work to Fable.
 
 Every REVIEW brief records the routing so the reviewer can check it:
 
@@ -186,20 +204,21 @@ Every REVIEW brief records the routing so the reviewer can check it:
 - whether this is a re-review;
 - `REVIEWER: fable — <reason>`, or `REVIEWER: opus — routine lane diff` / `opus — routine direct change`.
 
-The reviewer checks this before anything else. An Opus reviewer whose brief says `opus` but whose change set falls in a Fable category returns `insufficient-brief`; the architect corrects the line and re-invokes with `model: "fable"`.
+The reviewer checks this before anything else. An Opus reviewer whose brief says `opus` but whose change set falls in a Fable category returns `insufficient-brief`; the architect corrects the line and re-invokes with `model: "fable"` (or `model: "opus"` with `FABLE: off by config` when Fable is off).
 
 `fable-advisor` has no CLI or relay; its only non-verdict status is `STATUS: insufficient-brief`, and the architect supplies what's missing and re-invokes. Claude Code silently substitutes another model when the requested one is unavailable, so read the report's `MODEL:` line on every review and fallback consult. Match the model family, not the version number, since the aliases move to newer releases.
 
 - **Fable was requested:**
   - Fable is the normal case.
-  - Opus means Fable was unavailable. The verdict stands; the reviewer reports `MODEL: Opus 5.5 (Fable requested, unavailable)`, and the architect tells the user.
+  - Opus with `FABLE: off by config` in the brief is the configured case: the reviewer reports `MODEL: Opus 5.5 (Fable off by config)`, and there is nothing to tell the user.
+  - Opus otherwise means Fable was unavailable. The verdict stands; the reviewer reports `MODEL: Opus 5.5 (Fable requested, unavailable)`, and the architect tells the user.
   - If the invocation errors because Fable is unavailable, re-invoke with the same brief and `model: "opus"`, labelled `Claude Opus (Fable fallback): <task>`. The brief still says `REVIEWER: fable`, so the Opus reviewer knows the fallback happened and rules instead of bouncing. A usage-limit error usually lasts the session, so after one, send Fable-routed work straight to Opus for the rest of it, with the brief still saying `REVIEWER: fable`, and tell the user.
 - **Opus was requested:** Opus is the normal case.
 - **Any other model,** typically from `CLAUDE_CODE_SUBAGENT_MODEL` forced with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, which beats both the parameter and the frontmatter: surface it to the user instead of accepting the verdict.
 
 A `ship` verdict is itself a claim, not evidence. Before reporting done on a ship, confirm the reviewer judged the actual change set — its findings, or the files it cites, must be consistent with the real diff. A ship rendered against an empty or wrong change set is void: fix the brief (usually the instructions for locating the changes) and re-invoke.
 
-What the review buys depends on who wrote the change and who reads it. In every case the reviewer reads in a clean context. When the reviewer is a different model from the author, it is also an independent-model check. That covers lane work under either reviewer, and architect-written work reviewed by Fable when the architect is not Fable. The gate is always a Claude model. A second vendor enters as the outside voice, or as the author when the user names `astra-implementer`, never as the gate. When the reviewer is the same model as the author, the review is a fresh-eyes check, not an independent-model check. That happens on Opus reviews of an Opus architect's routine direct changes, on Fable-routed reviews of a Fable architect's own work, and when Opus stands in for an unavailable Fable on an Opus architect's work. Act on the verdict or surface the disagreement — never silently ignore it. `fix-first` findings are routed like any other change: substantive defects go back to the lane as corrected specs; small ones the architect fixes directly and announces.
+What the review buys depends on who wrote the change and who reads it. In every case the reviewer reads in a clean context. When the reviewer is a different model from the author, it is also an independent-model check. That covers lane work under either reviewer while the lane runs on Sonnet or Astra, and architect-written work reviewed by Fable when the architect is not Fable. The gate is always a Claude model. A second vendor enters as the outside voice, or as the author when the user names `astra-implementer`, never as the gate. When the reviewer is the same model as the author, the review is a fresh-eyes check, not an independent-model check. That happens on Opus reviews of an Opus architect's routine direct changes, on Opus reviews of a lane running on Opus, on Fable-routed reviews of a Fable architect's own work, and when Opus stands in for an unavailable or turned-off Fable on an Opus architect's work. Act on the verdict or surface the disagreement — never silently ignore it. `fix-first` findings are routed like any other change: substantive defects go back to the lane as corrected specs; small ones the architect fixes directly and announces.
 
 ### Finding likelihood
 
