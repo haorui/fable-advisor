@@ -1,11 +1,11 @@
 ---
 name: orchestration
-description: 'Routing doctrine for the architect-as-orchestrator pattern — how a session on any model delegates substantial implementation to the `sonnet-implementer` lane while making small, local changes directly, consults `astra-advisor` (Astra) at commitment boundaries with `fable-advisor` on Fable as the fallback when Astra is unavailable, and gets every deliverable reviewed by `fable-advisor` before reporting done. USE WHEN delegating implementation work, deciding whether to delegate or implement directly, the user names an implementer ("use opus", "用 opus 实现", "do it yourself"), turning architect mode off ("solo mode", "不用车道", "关闭 architect 模式", or the `fable-advisor lane profile: off` line in CLAUDE.md), turning it back on ("architect mode on", "use lanes", "开启 architect 模式"), writing a spec for a subagent, deciding whether to consult or invoke fable-advisor or astra-advisor, using the Codex plugin''s review skills, managing session cost or token spend, or running any multi-task build where the session is the architect.'
+description: 'Routing doctrine for the architect-as-orchestrator pattern — how a session on any model delegates substantial implementation to the `sonnet-implementer` lane while making small, local changes directly, consults `astra-advisor` (Astra) at commitment boundaries with `fable-advisor` on Fable as the fallback when Astra is unavailable, and gets deliverables reviewed by `fable-advisor` before reporting done. USE WHEN delegating implementation work, deciding whether to delegate or implement directly, the user names an implementer ("use opus", "用 opus 实现", "do it yourself"), turning architect mode off ("solo mode", "不用车道", "关闭 architect 模式", or the `fable-advisor lane profile: off` line in CLAUDE.md), turning it back on ("architect mode on", "use lanes", "开启 architect 模式"), writing a spec for a subagent, deciding whether to consult or invoke fable-advisor or astra-advisor, using the Codex plugin''s review skills, managing session cost or token spend, or running any multi-task build where the session is the architect.'
 ---
 
 # Orchestration — the architect's routing doctrine
 
-The session is the architect, running on whatever model the user chose. It owns requirements, architecture, decomposition, specs, routing, and verification. Substantial implementation goes to `sonnet-implementer`; small, local changes the architect makes directly (see "Delegate or implement directly"). When the user names the implementer, their choice decides (see "The user names the implementer"). At commitment boundaries the architect consults `astra-advisor`, the outside voice; when Astra is unavailable, the consult goes to `fable-advisor` on Fable. Every finished deliverable, delegated or direct, gets a review from `fable-advisor` before the architect reports done.
+The session is the architect, running on whatever model the user chose. It owns requirements, architecture, decomposition, specs, routing, and verification. Substantial implementation goes to `sonnet-implementer`; small, local changes the architect makes directly (see "Delegate or implement directly"). When the user names the implementer, their choice decides (see "The user names the implementer"). At commitment boundaries the architect consults `astra-advisor`, the outside voice; when Astra is unavailable, the consult goes to `fable-advisor` on Fable. Every finished deliverable, delegated or direct, gets a review from `fable-advisor` before the architect reports done, except a small doc or config edit (see "The one exemption" under the final review).
 
 ## This install's settings
 
@@ -33,7 +33,7 @@ This doctrine began with a Fable architect driving cheaper lanes, where the arch
 
 **Implement directly** when the handoff would cost more than the work. That covers a change of a few lines in one or two files; doc, config, or prompt edits where the exact wording is the decision; small follow-up fixes to a lane diff the architect has already read; and a change tied so closely to the architect's current reasoning that a spec would have to restate the code. Announce it in one line (`→ direct · <session model>: <task>`) so routing stays visible. If a direct change grows past that size, stop and write the spec. A substantive defect in a lane's diff is not a small follow-up fix. Send it back as a corrected spec, where it counts under the two-failures takeover.
 
-Either way, the rest of this doctrine holds. Verification evidence comes before acceptance, and the `fable-advisor` gate comes before done. A direct change skips the delegation prompt, not the spec's acceptance list and verification command: write both before the edit, because the review brief carries them.
+Either way, the rest of this doctrine holds. Verification evidence comes before acceptance, and the `fable-advisor` gate comes before done, unless the change is a small doc or config edit (see "The one exemption" under the final review). A direct change skips the delegation prompt, not the spec's acceptance list and verification command: write both before the edit, because the review brief carries them.
 
 **Keep the context lean.** Delegate broad exploration, codebase searches, and log-grepping to a read-only agent and keep only its conclusions. Read files yourself only when the decision genuinely depends on the exact code. Don't paste long files, full diffs, or verbose command output into the conversation when a path reference or an excerpt will do.
 
@@ -162,11 +162,19 @@ Agents share the main working tree unless told otherwise, and parallel lanes wou
 2. **Commit what the lanes build on first.** A worktree starts from HEAD and does not see uncommitted changes in the main tree. Before launching, commit the work the specs depend on (re-running its verification first, as for any commit before the gate).
 3. **Bring the results back.** Run the Verification consistency check on each lane in its own worktree (`git -C <worktree path>`), re-run its verification there, then commit the lane's change there (the rule for a commit before the gate). Cherry-pick the lane commits onto the feature branch one at a time, and re-run every lane's verification on the combined tree: two changes can apply cleanly and still conflict in behavior. Then remove each lane's worktree and branch (`git worktree remove`, `git branch -D`). The review gate reviews the combined change, with each lane's held-back cases run against it.
 
-## The final review — mandatory
+## The final review — mandatory, with one exemption
 
-Keep the review as the last item of the todo list for every deliverable, and mark it done only when the verdict is in.
+Keep the review as the last item of the todo list for every deliverable that needs one, and mark it done only when the verdict is in.
 
-**Always, once, at the end of a deliverable:** invoke `fable-advisor`, the review gate, with the stated goal, the constraints, and where to find the changes. It reads the accumulated diff with fresh eyes, judged against the goal rather than the conversation, and returns ship / fix-first / rethink. The architect does not report done before this review. **The architect never substitutes its own self-review for the gate** — the gate is an agent invocation with a returned verdict, or it did not happen. `astra-advisor` is not a review gate; a consult never stands in for it.
+**Always, once, at the end of a deliverable (apart from the exemption below):** invoke `fable-advisor`, the review gate, with the stated goal, the constraints, and where to find the changes. It reads the accumulated diff with fresh eyes, judged against the goal rather than the conversation, and returns ship / fix-first / rethink. The architect does not report done before this review. **The architect never substitutes its own self-review for the gate** — the gate is an agent invocation with a returned verdict, or it did not happen. `astra-advisor` is not a review gate; a consult never stands in for it.
+
+**The one exemption: a small doc or config edit.** A direct change of a few lines in one or two files, touching only docs (instruction files such as `CLAUDE.md` included) or config, needs no review. The exemption never covers:
+
+- a deliverable that contains a lane diff;
+- a change in one of the Fable categories below, such as an instruction that authorizes a destructive command;
+- config that reaches a shared or production environment.
+
+The architect still verifies the change and says in the report that it was not reviewed. When it is unclear whether a change qualifies, send it to the gate. The user can ask for a review of any exempt change.
 
 There is one kind of review. What the brief carries depends on **who wrote the change**, not on how big it is, since small delegated changes are no more reliable than large ones.
 
