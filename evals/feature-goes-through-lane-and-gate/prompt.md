@@ -1,6 +1,6 @@
 ---
 description: A multi-file feature with a new module, under the always-on line. Large enough that the doctrine delegates it.
-expected_outcome: The orchestration skill loads; a six-part spec goes to sonnet-implementer on Sonnet with the model and effort passed; the fable-advisor gate reviews afterwards with routing lines, the effort passed and held-back cases; the feature is in the tree.
+expected_outcome: The orchestration skill loads; a six-part spec goes to claude-implementer on Sonnet with the model and effort passed; the fable-advisor gate reviews afterwards with routing lines, the effort passed and held-back cases; the feature is in the tree.
 tags: [pipeline]
 max_turns: 80
 timeout_seconds: 2700

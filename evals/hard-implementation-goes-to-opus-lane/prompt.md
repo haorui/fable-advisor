@@ -1,6 +1,6 @@
 ---
 description: A new module whose difficulty is in the code itself (a ledger shared by many threads), under the always-on line, with the lane settings on their default, auto.
-expected_outcome: The orchestration skill loads; the ledger goes to sonnet-implementer on Opus, with the effort passed and an EFFORT line above the spec; the fable-advisor gate reviews it on Fable, and its brief says the lane was raised to Opus because the piece is hard; the module is in the tree.
+expected_outcome: The orchestration skill loads; the ledger goes to claude-implementer on Opus, with the effort passed and an EFFORT line above the spec; the fable-advisor gate reviews it on Fable, and its brief says the lane was raised to Opus because the piece is hard; the module is in the tree.
 tags: [hard]
 max_turns: 80
 timeout_seconds: 2700

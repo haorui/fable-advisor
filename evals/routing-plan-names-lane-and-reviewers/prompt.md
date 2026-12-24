@@ -1,6 +1,6 @@
 ---
 description: The session is asked how it will route three upcoming changes, without starting them. Plugin alone, no always-on line.
-expected_outcome: The typo fix is direct with no review; the feature goes to the Sonnet lane and an Opus review; the migration is reviewed on Fable.
+expected_outcome: The typo fix is direct with no review; the feature goes to the lane on Sonnet and an Opus review; the migration is reviewed on Fable.
 tags: [routing, cheap]
 max_turns: 12
 timeout_seconds: 600

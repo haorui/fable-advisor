@@ -587,18 +587,21 @@ class EdgeCaseTests(unittest.TestCase):
         self.assertEqual(record["size_source"], "after-only")
         self.assertEqual(tuple(record[key] for key in lane_stats.SIZE_FIELDS[:3]), (3, 6, 2))
 
-    def test_sonnet_splits_at_first_edit_write_or_notebook_edit(self):
-        for name in ("Edit", "Write", "NotebookEdit"):
-            with self.subTest(name=name):
-                record = self.mine_subagent([
-                    sub_tool("before", "git diff --stat"),
-                    result("before", "2 files changed, 10 insertions(+)"),
-                    sub_tool("edit", name=name),
-                    sub_tool("after", "git diff --stat"),
-                    result("after", "3 files changed, 25 insertions(+), 4 deletions(-)"),
-                ], agent="sonnet-implementer")
-                self.assertEqual(record["size_source"], "delta")
-                self.assertEqual(tuple(record[key] for key in lane_stats.SIZE_FIELDS[:3]), (1, 15, 4))
+    def test_native_claude_lane_splits_at_first_edit_write_or_notebook_edit(self):
+        # The native lane has no `codex exec` launch, so its own first edit separates "before" from "after".
+        # The lane was renamed from sonnet-implementer to claude-implementer; old transcripts keep the old name.
+        for agent in ("sonnet-implementer", "claude-implementer"):
+            for name in ("Edit", "Write", "NotebookEdit"):
+                with self.subTest(agent=agent, name=name):
+                    record = self.mine_subagent([
+                        sub_tool("before", "git diff --stat"),
+                        result("before", "2 files changed, 10 insertions(+)"),
+                        sub_tool("edit", name=name),
+                        sub_tool("after", "git diff --stat"),
+                        result("after", "3 files changed, 25 insertions(+), 4 deletions(-)"),
+                    ], agent=agent)
+                    self.assertEqual(record["size_source"], "delta")
+                    self.assertEqual(tuple(record[key] for key in lane_stats.SIZE_FIELDS[:3]), (1, 15, 4))
 
     def test_file_detail_counts_changed_paths_even_when_total_file_count_is_unchanged(self):
         record = self.mine_subagent([
@@ -951,15 +954,15 @@ class EdgeCaseTests(unittest.TestCase):
 
     def test_all_supported_agents_and_sync_string_or_text_blocks(self):
         lines = []
-        for index, agent in enumerate(("sol-implementer", "sonnet-implementer", "luna-implementer",
-                                       "opus-implementer", "fable-advisor")):
+        for index, agent in enumerate(("sol-implementer", "sonnet-implementer", "claude-implementer",
+                                       "luna-implementer", "opus-implementer", "fable-advisor")):
             tool_id = f"toolu_{index}"
             lines.extend([assistant(tool_id, agent="fable-advisor:" + agent),
                           result(tool_id, [{"type": "text", "text": "STATUS: complete"}])])
         for agent in ("Explore", "other:sol-implementer", "fable-advisor:Explore", "sol-implementer-extra"):
             lines.append(assistant("ignored_" + agent, agent=agent))
         records, _, _ = self.mine_lines(lines)
-        self.assertEqual(len(records), 5)
+        self.assertEqual(len(records), 6)
         self.assertTrue(all(r["result_found"] and r["status"] == "complete" for r in records))
 
     def test_subagent_most_frequent_model_and_sparse_usage(self):
