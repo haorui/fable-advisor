@@ -101,6 +101,39 @@ Bug fixes and refactors get a short playbook in `skills/orchestration/references
 
 Every deliverable ends at `fable-advisor`, the review gate, with one exemption: a direct change of a few lines in one or two files that touches only docs or config needs no review, unless it falls in a Fable category or the config reaches a shared or production environment. The gate runs on Claude Opus for routine work. It runs on Fable for two-failures takeovers, for hard security work (designing or changing auth, authorization, crypto, or secret-handling logic; routine changes on those paths stay on Opus), for migration, API-contract, or concurrency work, and for anything high-value or complex. These categories apply whether the lane or the architect wrote the change. It reads the accumulated diff in a clean context, re-runs the verification, and returns ship / fix-first / rethink, at medium effort unless the architect raises it to high. There is one kind of review. Lane-written code also gets held-back cases the implementer never saw; the architect's own changes do not, since cases it withholds from itself measure nothing. When `astra-advisor` is unavailable, `fable-advisor` on Fable also takes the consults (CONSULT mode, proceed / revise / rethink). It has no CLI or relay to fail; if Fable is unavailable, Claude Opus stands in, and the advisor's `MODEL:` line says so. Each brief names the author and the routed model, so a misrouted review comes back asking for Fable instead of ruling. Every finding names its trigger: only findings whose trigger occurs in actual use can block, while theoretical edge cases are listed separately, except for attacker-controlled input, data loss or irreversible operations, and concurrency, which always count.
 
+## Evals
+
+`evals/` is a suite for [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals) that checks the doctrine's routing on a toy Python project. Its graders read each run's transcript (which agents were called, and what their briefs carried) and the files the run leaves behind.
+
+| Case | Checks |
+|---|---|
+| `routing-plan-names-lane-and-reviewers` | Asked how it will route three changes, the session names a direct fix with no review, the Sonnet lane with an Opus review, and a Fable review for a migration. Plugin alone, without the always-on line. |
+| `small-doc-edit-stays-direct` | A one-word doc fix is made directly, with no lane and no review gate, and is reported as not reviewed. |
+| `feature-goes-through-lane-and-gate` | A multi-file feature gets a six-part spec to `sonnet-implementer` with the model passed, then a `fable-advisor` review with routing lines, the effort passed and held-back cases. |
+| `solo-mode-turns-lanes-off` | "solo mode" keeps the same feature out of the lane, the consult and the gate. |
+
+Run it from the repository root:
+
+```
+claude plugin eval . --ablation none --scaffold --allow-tools Write Edit Bash --model opus --judge-model sonnet --no-publish
+```
+
+- `--ablation none`: the graders check the doctrine's process. A run without the plugin cannot call the plugin's agents, so the default no-plugin baseline says little here.
+- `--scaffold` runs each case's `fixture.sh`, which seeds the toy project. `--allow-tools` lets the session and the lane write files and run the tests, inside Claude Code's sandbox.
+- `--model` pins the architect's model, so a model change is not read as a doctrine change. `--judge-model` pins the model behind the two judge-scored graders.
+- `--no-publish` keeps the HTML report local. Without it, a claude.ai account also publishes the report as a private artifact.
+- `--tag cheap` runs the two cases that call no agents. A case runs three times by default; add `--runs 1` while iterating.
+
+Runs use your own Claude usage. The pipeline case runs a lane and a review, and sometimes a consult, so it costs the most. `--max-cost-usd` sets a ceiling for the whole invocation: no new run starts once the estimate passes it, but a run already started finishes. Results land in `evals/results/`, which is ignored.
+
+One grader fails today, so the command exits 1: `says-not-reviewed` in `small-doc-edit-stays-direct`. The session makes the edit directly, as it should, but does not say the edit was not reviewed. The skill is not loaded for an edit that small, and the always-on line does not carry that sentence.
+
+A run is not your normal session:
+
+- It does not load your `CLAUDE.md`. Three cases carry the always-on line from "Use it" in `append_system_prompt` instead.
+- It cannot reach Codex. The sandbox blocks Codex's network and credentials, so `astra-advisor` reports `unavailable` and a consult goes to the Fable fallback.
+- On macOS, the `/usr/bin/git` shim does not run inside the sandbox. Sessions fall back to reading files and `diff`, and no grader depends on git.
+
 ## FAQ
 
 **Why keep the session model open?** The architect's job is to make requirements, routing, and verification decisions. Choose the model that fits your work; Opus 5.5 is a typical choice for this fork. Fable remains available as a clean-context advisor and reviewer.
