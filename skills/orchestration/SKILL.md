@@ -1,27 +1,28 @@
 ---
 name: orchestration
-description: 'Routing doctrine for the architect-as-orchestrator pattern — how a session on any model delegates substantial implementation to the `sonnet-implementer` lane while making small, local changes directly, consults `astra-advisor` (Astra) at commitment boundaries with `fable-advisor` on Fable as the fallback when Astra is unavailable, and gets deliverables reviewed by `fable-advisor` before reporting done. USE WHEN delegating implementation work, deciding whether to delegate or implement directly, the user names an implementer ("use opus", "用 opus 实现", "do it yourself"), turning architect mode off ("solo mode", "不用车道", "关闭 architect 模式", or the `fable-advisor lane profile: off` line in CLAUDE.md), turning it back on ("architect mode on", "use lanes", "开启 architect 模式"), writing a spec for a subagent, deciding whether to consult or invoke fable-advisor or astra-advisor, using the Codex plugin''s review skills, managing session cost or token spend, or running any multi-task build where the session is the architect.'
+description: 'Routing doctrine for the architect-as-orchestrator pattern — how a session on any model delegates substantial implementation to the `sonnet-implementer` lane while making small, local changes directly, consults `astra-advisor` (Astra) at commitment boundaries with `fable-advisor` on Fable as the fallback when Astra is unavailable, and gets deliverables reviewed by `fable-advisor` before reporting done. USE WHEN delegating implementation work, deciding whether to delegate or implement directly, choosing the lane''s model and effort, the user names an implementer ("use opus", "用 opus 实现", "do it yourself"), turning architect mode off ("solo mode", "不用车道", "关闭 architect 模式", or the `fable-advisor lane profile: off` line in CLAUDE.md), turning it back on ("architect mode on", "use lanes", "开启 architect 模式"), writing a spec for a subagent, deciding whether to consult or invoke fable-advisor or astra-advisor, using the Codex plugin''s review skills, managing session cost or token spend, or running any multi-task build where the session is the architect.'
 ---
 
 # Orchestration — the architect's routing doctrine
 
-The session is the architect, running on whatever model the user chose. It owns requirements, architecture, decomposition, specs, routing, and verification. Substantial implementation goes to `sonnet-implementer`; small, local changes the architect makes directly (see "Delegate or implement directly"). When the user names the implementer, their choice decides (see "The user names the implementer"). At commitment boundaries the architect consults `astra-advisor`, the outside voice; when Astra is unavailable, the consult goes to `fable-advisor` on Fable. Every finished deliverable, delegated or direct, gets a review from `fable-advisor` before the architect reports done, except a small doc or config edit (see "The one exemption" under the final review).
+The session is the architect, running on whatever model the user chose. It owns requirements, architecture, decomposition, specs, routing, and verification. Substantial implementation goes to `sonnet-implementer`, on the model and effort the architect picks for the task (see "The lane's model and effort"); small, local changes the architect makes directly (see "Delegate or implement directly"). When the user names the implementer, their choice decides (see "The user names the implementer"). At commitment boundaries the architect consults `astra-advisor`, the outside voice; when Astra is unavailable, the consult goes to `fable-advisor` on Fable. Every finished deliverable, delegated or direct, gets a review from `fable-advisor` before the architect reports done, except a small doc or config edit (see "The one exemption" under the final review).
 
 ## This install's settings
 
-The user sets three plugin options in `/config`, and Claude Code fills in their values here when this skill loads:
+The user sets four plugin options in `/config`, and Claude Code fills in their values here when this skill loads:
 
-- Implementation lane model: `${user_config.implementer_model}` (options `sonnet`, `opus`)
+- Implementation lane model: `${user_config.implementer_model}` (options `auto`, `sonnet`, `opus`)
+- Implementation lane effort: `${user_config.implementer_effort}` (options `auto`, `medium`, `high`, `xhigh`)
 - Review effort: `${user_config.review_effort}` (options `medium`, `high`)
 - Fable: `${user_config.fable}` (options `on`, `off`)
 
-Agent frontmatter carries only the shipped defaults (`sonnet`, `medium`, Fable on), so a setting takes effect only when the architect passes it on the call:
+Agent frontmatter carries only fixed fallbacks (the lane on `sonnet` at `high`, the review at `medium`, Fable on), so a setting takes effect only when the architect passes it on the call:
 
-- **Implementation lane model.** Every `sonnet-implementer` call passes the Agent `model` parameter set to this value. When the user names an implementer for the work (see "The user names the implementer"), their choice wins over the setting, for that work's corrected specs and follow-ups too.
+- **Implementation lane model and effort.** Every `sonnet-implementer` call passes the Agent `model` and `effort` parameters. A setting on `auto` leaves that value to the architect, task by task (see "The lane's model and effort"). Any other value is the user's pin: pass it on every lane call. When the user names an implementer for the work (see "The user names the implementer"), their choice wins over the settings for what it names, for that work's corrected specs and follow-ups too.
 - **Review effort.** Every `fable-advisor` REVIEW call passes the Agent `effort` parameter set to this value. The architect may still raise a Fable-routed review to `high`.
 - **Fable off.** Every call this doctrine routes to Fable (the Fable categories under "Which model reviews", including a re-review after a `fix-first` re-review, and fallback consults) goes to Opus instead: pass `model: "opus"`, keep `REVIEWER: fable — <reason>` in a REVIEW brief, and put `FABLE: off by config` in every such brief, REVIEW or CONSULT. Label it `Claude Opus (Fable off) · <effort>: <task>`. The user turned Fable off, so do not report it as unavailable.
 
-If a value above is not one of its listed options, the plugin settings did not load: use the defaults (`sonnet`, `medium`, `on`) and tell the user once.
+If a value above is not one of its listed options, the plugin settings did not load: use the defaults (`auto`, `auto`, `medium`, `on`) and tell the user once.
 
 The settings change which model fills a role, not the doctrine's structure: the Fable categories, the review gate being a Claude model, and the Astra wrapper are fixed. A changed value reaches this text when the skill loads, so a change made mid-session may need `/reload-plugins` or a new session.
 
@@ -41,11 +42,25 @@ Either way, the rest of this doctrine holds. Verification evidence comes before 
 
 Whatever the routing, these stay with the architect: decomposition, interface design, hypothesis selection when debugging, spec writing, lane routing, and judging verification evidence.
 
+## The lane's model and effort
+
+The lane runs on the model and effort the architect passes on the call. A setting on `auto` leaves that value to you for each task, chosen by how hard the code is to write. A setting with any other value is the user's pin: pass it.
+
+**Model.** Routine work goes to Sonnet: the spec carries every decision and the lane types it out. Raise the lane to Opus when the writing itself is hard, meaning correctness depends on reasoning that a spec passes on only in part: new locking or concurrency logic, a transaction or state machine with many interacting cases, a subtle algorithm, new security logic. The topic alone does not make a task hard. Code in these areas that follows an established pattern, or that a spec can fully decide, is routine, and so is a large feature that is only large.
+
+**Effort.** Start at `high`. Raise it to `xhigh` for a hard piece that is also costly to get wrong. Lower it to `medium` for mechanical work, such as a rename or boilerplate that copies an existing file. When a task is hard, raise the model before the effort.
+
+**Say what you chose.** Label and announce every lane call with its model and effort, and give the reason when it is not Sonnet at `high`: `→ sonnet-implementer · Claude Opus · high (hard: new locking logic)`. Put `EFFORT: <level>` on the first line of the delegation prompt, above the spec: the lane cannot see its own effort, and its report repeats this line. The effort is a request: the `CLAUDE_CODE_EFFORT_LEVEL` environment variable overrides it, and not every model has every level.
+
+**Choose again on a corrected spec.** A corrected spec is a new lane call. A failure that shows the piece was harder than you judged is a reason to raise the model; a failure caused by the spec is not. The two-attempt budget stays with the task (see "The two-failures takeover").
+
+**A piece raised to Opus as hard is reviewed on Fable** (see "Which model reviews"). A lane that runs on Opus because of a pin or a user designation does not go to Fable on that ground alone.
+
 ## The user names the implementer
 
 `sonnet-implementer` is the only implementation lane. The user can name the implementer for any piece of work:
 
-- **Sonnet** or **Opus** for the lane ("use sonnet", "用 opus 实现"): the work goes to `sonnet-implementer` with Agent `model` set to the named model, whatever the implementation lane model setting says.
+- **Sonnet** or **Opus** for the lane ("use sonnet", "用 opus 实现"): the work goes to `sonnet-implementer` with Agent `model` set to the named model, whatever the implementation lane model setting says and whatever the architect would have chosen. A designation settles only what it names: "use opus" leaves the effort to the effort setting, and "use opus at xhigh" sets both.
 - **The architect** ("do it yourself", "你自己写"): the work is a direct change.
 
 A designation covers the task it was given with, including its corrected specs and follow-up fixes. It covers the rest of the session only when the user says so ("from now on", "这个 session 都用 opus"), and then holds until the user names another implementer or returns to the default. If it is unclear whether a designation was meant for one task or for the session, apply it to the task and ask before carrying it further.
@@ -58,7 +73,7 @@ Three agents:
 
 | Agent | Producer | Role | Notes |
 |---|---|---|---|
-| `sonnet-implementer` | The implementation lane model setting, Claude Sonnet by default (high effort) | Implementation lane | The only implementation lane. Writes delegated implementation code itself from the six-part spec. No external dependency. |
+| `sonnet-implementer` | Claude Sonnet for routine work, Claude Opus for hard work. The architect passes the model and effort on each call, unless a setting pins them (`high` effort to start from) | Implementation lane | The only implementation lane. Writes delegated implementation code itself from the six-part spec. No external dependency. |
 | `astra-advisor` | Astra via Codex, read-only sandbox (`EFFORT:` optional; `high` by default) | Outside voice (CONSULT only) | Returns `proceed / revise / rethink`. A Sonnet wrapper relays Astra's ruling; requires the codex CLI. |
 | `fable-advisor` | Claude Opus by default; Fable (Agent `model: "fable"`) for takeovers, hard or high-risk work, and fallback consults. Medium effort by default; the architect may raise it to high | Review gate + fallback outside voice | REVIEW (`ship / fix-first / rethink`) always; CONSULT (`proceed / revise / rethink`) only when `astra-advisor` is unavailable. No CLI or relay; model routing and fallback are in the final-review section. |
 
@@ -97,9 +112,9 @@ Once triggered, send the rest of the session's consults to `fable-advisor` in CO
 
 ## Showing which model runs each step
 
-Claude Code's UI shows each subagent call by its agent name and the `description` passed to it. The `astra-advisor` wrapper runs on Sonnet while Astra forms the opinion; `sonnet-implementer` runs on the implementation lane model, Sonnet by default, and writes the code itself; label it `Claude Opus` when it runs on Opus. Astra is whatever model the user's codex configuration selects; the plugin pins none, so labels say `Astra` and the report's `LANE:` line names the model that actually ran. Label each Agent `description` with the model and effort in the form `<Model> · <effort>: <task>` — for example `Claude Sonnet · high: add pagination to /orders`, `Astra · high: consult on the cache schema` or `Opus 5.5 · medium: final review`.
+Claude Code's UI shows each subagent call by its agent name and the `description` passed to it. The `astra-advisor` wrapper runs on Sonnet while Astra forms the opinion; `sonnet-implementer` runs on the model the architect passed and writes the code itself; label it `Claude Sonnet` or `Claude Opus` to match. Astra is whatever model the user's codex configuration selects; the plugin pins none, so labels say `Astra` and the report's `LANE:` line names the model that actually ran. Label each Agent `description` with the model and effort in the form `<Model> · <effort>: <task>` — for example `Claude Sonnet · high: add pagination to /orders`, `Astra · high: consult on the cache schema` or `Opus 5.5 · medium: final review`.
 
-Announce each routing decision in one line before delegating: `→ sonnet-implementer · Claude Sonnet · high`, `→ astra-advisor · Astra · high (consult)`, `→ fable-advisor · Opus 5.5 · medium`, `→ fable-advisor · Fable · medium`, `→ fable-advisor · Fable · high`, or `→ fable-advisor · Fable · medium (consult, Astra fallback)`. Keep the report's `LANE:` or `MODEL:` line when summarizing it; it identifies the model and effort that actually ran.
+Announce each routing decision in one line before delegating: `→ sonnet-implementer · Claude Sonnet · high`, `→ sonnet-implementer · Claude Opus · high (hard: new locking logic)`, `→ astra-advisor · Astra · high (consult)`, `→ fable-advisor · Opus 5.5 · medium`, `→ fable-advisor · Fable · medium`, `→ fable-advisor · Fable · high`, or `→ fable-advisor · Fable · medium (consult, Astra fallback)`. Keep the report's `LANE:` or `MODEL:` line when summarizing it; it identifies the model and effort that actually ran.
 
 The agents carry UI colours: `sonnet-implementer` green, `astra-advisor` blue, and `fable-advisor` purple.
 
@@ -116,7 +131,7 @@ fable-advisor lane profile: off
 
 `off` is the only value that line recognises. While it is active, nothing in this skill applies: the session reads, implements, and verifies directly, with no lane delegation, no mandatory consult, and no mandatory review gate. The agents run only when the user explicitly asks for one, and running one does not turn the pattern back on. The session announces it once, at the first implementation step ("architect mode off: implementing directly"). In-session beats the `CLAUDE.md` line, and a project's line beats the user's. To turn the pattern back on in-session, say "architect mode on", "use lanes", or "开启 architect 模式".
 
-**The two-failures takeover.** A task that fails its spec once gets a corrected spec back to the same lane. The budget belongs to the task, not the lane model: re-running a task on another model at the user's request does not reset it. A second failure of the same task triggers the takeover: the architect implements it personally, whatever its size. The budget is two attempts per task. The takeover is announced explicitly ("taking this over after two lane failures"), kept to the failing piece, and the resulting diff still goes through the review gate like everyone else's. **What counts as a failure is narrow**: a structured report whose evidence shows the spec unmet. The "Counts toward two-failures" column of Lane statuses decides each status. An empty, placeholder, or free-text report is *not* failure evidence — before counting any failure, check the working tree yourself (`git status`, read the diff, re-run the verification command). If the work actually landed, the response is a follow-up message to the *same* lane agent demanding its structured report — naming any unreported scope you found in the diff — not a failure tally and not a redo.
+**The two-failures takeover.** A task that fails its spec once gets a corrected spec back to the same lane. The budget belongs to the task, not the lane model: re-running a task on another model, at the user's request or by the architect's choice, does not reset it. A second failure of the same task triggers the takeover: the architect implements it personally, whatever its size. The budget is two attempts per task. The takeover is announced explicitly ("taking this over after two lane failures"), kept to the failing piece, and the resulting diff still goes through the review gate like everyone else's. **What counts as a failure is narrow**: a structured report whose evidence shows the spec unmet. The "Counts toward two-failures" column of Lane statuses decides each status. An empty, placeholder, or free-text report is *not* failure evidence — before counting any failure, check the working tree yourself (`git status`, read the diff, re-run the verification command). If the work actually landed, the response is a follow-up message to the *same* lane agent demanding its structured report — naming any unreported scope you found in the diff — not a failure tally and not a redo.
 
 ## Commitment boundaries — the outside voice
 
@@ -194,17 +209,18 @@ The review runs at the review effort setting, `medium` by default, passed as the
 - two-failures takeovers;
 - hard security work, where the security reasoning itself is the difficult part: designing or changing authentication, authorization, cryptography, or secret-handling logic, or a subtle change whose failure would open a hole. A change that merely touches a security-sensitive path is not enough. If it follows an established, already-reviewed pattern or is mechanically simple, it is routine;
 - any deliverable that includes a migration or other irreversible operation, a public API or cross-module contract, or concurrency, transactions, or distributed state;
-- work the user calls high-value or complex, or that the architect judges subtle enough to need the strongest reader;
+- work the user calls high-value or complex, or that the architect judges subtle enough to need the strongest reader, which includes any piece it raised the lane to Opus for because the writing is hard;
 - a re-review after an earlier re-review already returned `fix-first`.
 
 A fallback consult (Astra unavailable) also runs on Fable. With Fable off, all of these run on Opus (see "This install's settings").
 
-These categories apply to lane-written and architect-written changes alike. Opus reviews the rest: routine lane work, including routine changes on security-sensitive paths, and the architect's routine direct changes. Lane code is written by Claude Sonnet, so an Opus reviewer is already a different model from the author. When the lane runs on Opus (the setting or a user designation), an Opus review of its code is a fresh-eyes check, not an independent-model check. When an Opus architect's routine direct change goes to an Opus reviewer, the review brings fresh eyes but not a second model; the categories above are what send riskier direct work to Fable.
+These categories apply to lane-written and architect-written changes alike. Opus reviews the rest: routine lane work, including routine changes on security-sensitive paths, and the architect's routine direct changes. Routine lane code is written by Claude Sonnet, so an Opus reviewer is already a different model from the author. When the lane runs on Opus because of a pin or a user designation, an Opus review of its code is a fresh-eyes check, not an independent-model check. A piece the architect raised to Opus as hard is in the categories above and goes to Fable. When an Opus architect's routine direct change goes to an Opus reviewer, the review brings fresh eyes but not a second model; the categories above are what send riskier direct work to Fable.
 
 Every REVIEW brief records the routing so the reviewer can check it:
 
 - `AUTHOR:` every author present, from `lane`, `direct`, and `takeover`, for example `lane + direct` after the architect fixed a lane diff directly. Any `lane` means held-back cases apply;
 - whether this is a re-review;
+- `LANE MODEL:` whenever `AUTHOR` includes `lane`, the lane's model and why it ran there, per lane task when they differ: `sonnet — routine`, `opus — hard: <reason>`, `<model> — pinned by setting`, or `<model> — named by the user`;
 - `REVIEWER: fable — <reason>`, or `REVIEWER: opus — routine lane diff` / `opus — routine direct change`.
 
 The reviewer checks this before anything else. An Opus reviewer whose brief says `opus` but whose change set falls in a Fable category returns `insufficient-brief`; the architect corrects the line and re-invokes with `model: "fable"` (or `model: "opus"` with `FABLE: off by config` when Fable is off).
