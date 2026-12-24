@@ -18,7 +18,7 @@ import shlex
 
 AGENT_RE = re.compile(
     r"^(?:fable-advisor:)?"
-    r"(fable-advisor|sol-implementer|sonnet-implementer|luna-implementer|opus-implementer)$"
+    r"(fable-advisor|sol-implementer|sonnet-implementer|claude-implementer|luna-implementer|opus-implementer)$"
 )
 DIFF_RE = re.compile(
     r"(\d+) files? changed(?:, (\d+) insertions?\(\+\))?"
@@ -43,7 +43,7 @@ TOKEN_FIELDS = {
     "sub_cache_read_tokens": "cache_read_input_tokens",
     "sub_cache_creation_tokens": "cache_creation_input_tokens",
 }
-SIZE_AGENTS = {"sol-implementer", "sonnet-implementer", "luna-implementer"}
+SIZE_AGENTS = {"sol-implementer", "sonnet-implementer", "claude-implementer", "luna-implementer"}
 SIZE_FIELDS = ("size_files", "size_insertions", "size_deletions", "size_new_untracked")
 SIZE_SOURCES = ("delta", "delta-clean", "after-dirty", "after-only")
 LINE_BUCKETS = ("0", "1-20", "21-100", "101-500", ">500")
@@ -641,7 +641,7 @@ def scan_subagent(path, agent_type, stats):
                 launch = (block.get("name") == "Bash" and isinstance(command, str)
                           and re.search(r"\bcodex\s+exec\b", command))
                 edit = block.get("name") in ("Edit", "Write", "NotebookEdit")
-                first_split = not split and (edit if agent_type == "sonnet-implementer" else launch)
+                first_split = not split and (edit if agent_type in ("sonnet-implementer", "claude-implementer") else launch)
                 if first_split:
                     split = True
                 if block.get("name") == "Bash" and isinstance(command, str):
