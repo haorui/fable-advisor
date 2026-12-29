@@ -245,6 +245,19 @@ What the review buys depends on who wrote the change and who reads it. In every 
 
 LLM reviewers and advisors, whatever the vendor, are prone to over-reporting rare edge cases, and the fix they tend to recommend is defensive code: fallbacks, guards, and catches that hide failures and grow the code. So every finding carries a trigger. `fable-advisor` and `astra-advisor` put realistic findings, whose trigger occurs in actual use, in `FINDINGS`, and theoretical ones on a `THEORETICAL:` line. Only realistic findings drive `fix-first`, `revise`, `rethink`, or a corrected spec. This applies to third-party findings too: evidence decides whether one counts, its trigger decides whether it can block. Theoretical ones do not go back to the lane; mention them to the user only when they bear on a decision still open. Never accept a theoretical tag for input an attacker can control, data loss or an irreversible operation, and concurrency or race conditions, where a rare trigger is still a real one. If a reviewer tagged one of these theoretical, treat it as realistic. A realistic tag is a claim too, so check in the code that the trigger can happen before acting on the finding. When no real caller, user action, or data can produce it, change nothing and do not overrule the verdict yourself: send the reviewer that evidence and ask for a new ruling. A finding in one of the three categories above is never sent back on this ground. The implementer's matching rule is no unrequested defensive code.
 
+## Keep what the work taught
+
+Review findings, lane gaps, and the user's corrections often show something that will come up again on other work. Fixing the case at hand does not keep it, and a chat is not a record. When a deliverable is done, look back once over the review findings, the lane's `GAPS` and `JUDGMENT CALLS`, any two-failures takeover, and what the user corrected. Keep a point only when it would come up again on another task and nothing in the project would catch it. A one-off slip is not a lesson, and most deliverables have none; then say nothing about it.
+
+List each lesson in the final report under `LESSONS`, in a line or two: what would happen again, and where it should live.
+
+- **A tool can catch it:** a test, a lint rule, or a CI check in the project. Prefer this to a written rule whenever it is possible.
+- **Only a reader can know it:** the project's instruction file, or a project skill that later specs can name for the lane.
+- **It is a choice between sensible options:** `docs/PRINCIPLES.md`, through the `design-principles` skill.
+- **This doctrine caused it:** an issue on this plugin's repository, without any details of the user's project.
+
+When an existing rule or check should have covered the point, propose fixing that one instead of adding a second. A lesson is a proposal: do not build it into the current change. The user picks, and each one they accept is its own change under the normal flow. So that an unanswered lesson is not lost, save it where the project's instructions keep such notes, or else in the session's auto memory when it has one, marked as an open proposal. Update or remove that note once the user decides.
+
 ## The Codex plugin (optional)
 
 If the official OpenAI Codex plugin for Claude Code is installed (`codex@openai-codex` under `enabledPlugins` in the user's Claude Code settings; `/plugin list` shows it), its commands become available in the session. It talks to the local `codex` binary over its app-server protocol, so it shares the same install and login as `astra-advisor`. The doctrine uses it three ways:
