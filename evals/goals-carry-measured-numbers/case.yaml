@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: goals-carry-measured-numbers
+context:
+  scaffold_script: fixture.sh
