@@ -641,6 +641,7 @@ def scan_subagent(path, agent_type, stats):
     usage = None
     reports = []
     models = Counter()
+    tokens_by_message = {}
     pending = {}
     before = after = None
     split = False
@@ -652,17 +653,26 @@ def scan_subagent(path, agent_type, stats):
             usage = {key: 0 for key in SUB_FIELDS if key != "sub_model"}
         message = line.get("message")
         if line.get("type") == "assistant":
-            usage["sub_turns"] += 1
+            # A message is written as one line per content block, and each line
+            # repeats the usage of the whole message.
+            message_id = message.get("id") if isinstance(message, dict) else None
+            repeated = message_id is not None and message_id in tokens_by_message
+            usage["sub_turns"] += not repeated
             if not isinstance(message, dict):
                 continue
-            if isinstance(message.get("model"), str):
+            if isinstance(message.get("model"), str) and not repeated:
                 models[message["model"]] += 1
             tokens = message.get("usage")
             if isinstance(tokens, dict):
+                previous = tokens_by_message.get(message_id, {})
+                counted = {}
                 for output, source in TOKEN_FIELDS.items():
                     value = tokens.get(source)
                     if isinstance(value, int) and not isinstance(value, bool):
-                        usage[output] += value
+                        counted[output] = value
+                        usage[output] += value - previous.get(output, 0)
+                if message_id is not None:
+                    tokens_by_message[message_id] = {**previous, **counted}
         if agent_type not in SIZE_AGENTS or not isinstance(message, dict):
             continue
         content = message.get("content")

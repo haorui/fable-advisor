@@ -1046,6 +1046,13 @@ class EdgeCaseTests(unittest.TestCase):
         self.assertEqual(session["verdict_sequence"], ["fix-first", "fix-first", "ship"])
         self.assertEqual((record["verdict"], record["duration_s"]), ("ship", 240))
 
+    def test_tokens_of_a_message_split_over_lines_count_once(self):
+        def part(message_id, output):
+            return {"type": "assistant", "message": {"id": message_id, "model": "m", "content": [],
+                                                       "usage": {"input_tokens": 10, "output_tokens": output}}}
+        record, _, _ = self.mine_agent_transcript([], [part("a", 1), part("a", 7), part("b", 5), part("a", 7)])
+        self.assertEqual((record["sub_turns"], record["sub_input_tokens"], record["sub_output_tokens"]), (2, 20, 12))
+
     def test_text_without_report_fields_does_not_hide_an_earlier_report(self):
         record, session, _ = self.mine_agent_transcript([], [
             turn("Review"), say("VERDICT: fix-first"), turn("Re-review"), say("VERDICT: ship"),
