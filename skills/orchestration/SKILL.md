@@ -143,7 +143,7 @@ The architect owns its decisions, but owning a decision and making it unexamined
 Consult at these moments:
 
 - Before committing to an architecture, data migration, API shape, or refactor strategy
-- Whenever the same problem has resisted two distinct attempts — including after a two-failures takeover that is itself struggling, and when a re-review finds another case of the problem the last fix was meant to close
+- Whenever the same problem has resisted two distinct attempts — including after a two-failures takeover that is itself struggling, and when a re-review shows the approach is at fault (see the final review)
 - Any time the architect notices it is about to bet an hour of lane work on an assumption it hasn't tested
 
 Act on the verdict or surface the disagreement — never silently ignore it. A consult costs cents and runs read-only; skipping it to save a minute is the wrong economy. Astra's verdict comes through a relay, so treat a finding that cites a file as a claim to check against that file before it changes the plan. A `THEORETICAL:` risk does not change the plan on its own (see Finding likelihood below).
@@ -193,6 +193,8 @@ Keep the review as the last item of the todo list for every deliverable that nee
 
 The architect still verifies the change and says in the report that it was not reviewed. When it is unclear whether a change qualifies, send it to the gate. The user can ask for a review of any exempt change.
 
+**What the decision skills write.** A page from `design-principles` or `project-goals` goes to the gate once the user has agreed it, judged against the skill's format and the sources the page cites. A draft page or an uncommitted research note is not a deliverable yet. A patch that `empirical-research` leaves beside its note is evidence, not a finished change: build it under the normal flow.
+
 There is one kind of review. What the brief carries depends on **who wrote the change**, not on how big it is, since small delegated changes are no more reliable than large ones.
 
 - **Every brief** carries:
@@ -221,7 +223,7 @@ These categories apply to lane-written and architect-written changes alike. Opus
 Every REVIEW brief records the routing so the reviewer can check it:
 
 - `AUTHOR:` every author present, from `lane`, `direct`, and `takeover`, for example `lane + direct` after the architect fixed a lane diff directly. Any `lane` means held-back cases apply;
-- whether this is a re-review;
+- whether this is a re-review, and if so, whether an earlier re-review already returned `fix-first`;
 - `LANE MODEL:` whenever `AUTHOR` includes `lane`, the lane's model and why it ran there, per lane task when they differ: `sonnet — routine`, `opus — hard: <reason>`, `<model> — pinned by setting`, or `<model> — named by the user`;
 - `REVIEWER: fable — <reason>`, or `REVIEWER: opus — routine lane diff` / `opus — routine direct change`.
 
@@ -243,11 +245,11 @@ What the review buys depends on who wrote the change and who reads it. In every 
 
 ### Finding likelihood
 
-LLM reviewers and advisors, whatever the vendor, are prone to over-reporting rare edge cases, and the fix they tend to recommend is defensive code: fallbacks, guards, and catches that hide failures and grow the code. So every finding carries a trigger. `fable-advisor` and `astra-advisor` put realistic findings, whose trigger occurs in actual use, in `FINDINGS`, and theoretical ones on a `THEORETICAL:` line. Only realistic findings drive `fix-first`, `revise`, `rethink`, or a corrected spec. This applies to third-party findings too: evidence decides whether one counts, its trigger decides whether it can block. Theoretical ones do not go back to the lane; mention them to the user only when they bear on a decision still open. Never accept a theoretical tag for input an attacker can control, data loss or an irreversible operation, and concurrency or race conditions, where a rare trigger is still a real one. If a reviewer tagged one of these theoretical, treat it as realistic. A realistic tag is a claim too, so check in the code that the trigger can happen before acting on the finding. When no real caller, user action, or data can produce it, change nothing and do not overrule the verdict yourself: send the reviewer that evidence and ask for a new ruling. A finding in one of the three categories above is never sent back on this ground. The implementer's matching rule is no unrequested defensive code.
+LLM reviewers and advisors, whatever the vendor, are prone to over-reporting rare edge cases, and the fix they tend to recommend is defensive code: fallbacks, guards, and catches that hide failures and grow the code. So every finding carries a trigger. `fable-advisor` and `astra-advisor` put realistic findings, whose trigger occurs in actual use, in `FINDINGS`, and theoretical ones on a `THEORETICAL:` line. Only realistic findings drive `fix-first`, `revise`, `rethink`, or a corrected spec. This applies to third-party findings too: evidence decides whether one counts, its trigger decides whether it can block. Theoretical ones do not go back to the lane; mention them to the user only when they bear on a decision still open. Never accept a theoretical tag for input an attacker can control, data loss or an irreversible operation, and concurrency or race conditions, where a rare trigger is still a real one. If a reviewer tagged one of these theoretical, treat it as realistic. A realistic tag is a claim too, so check in the code that the trigger can happen before acting on the finding. When no real caller, user action, or data can produce it, do not fix that finding and do not overrule the verdict yourself: dispute it. Send a re-review whose brief quotes the earlier report and adds a `DISPUTED:` line with the finding and the evidence from the code. Fix the other findings as usual, and put the dispute in the same re-review. A finding in one of the three categories above is never disputed on this ground. A consult finding outside those categories needs no new ruling: leave it out of the plan and say why. The implementer's matching rule is no unrequested defensive code.
 
 ## Keep what the work taught
 
-Review findings, lane gaps, and the user's corrections often show something that will come up again on other work. Fixing the case at hand does not keep it, and a chat is not a record. When a deliverable is done, look back once over the review findings, the lane's `GAPS` and `JUDGMENT CALLS`, any two-failures takeover, and what the user corrected. Keep a point only when it would come up again on another task and nothing in the project would catch it. A one-off slip is not a lesson, and most deliverables have none; then say nothing about it.
+Fixing the case at hand does not keep what it taught, and a chat is not a record. When a deliverable is done, look back once over the review findings, the lane's `GAPS` and `JUDGMENT CALLS`, any two-failures takeover, and what the user corrected. Keep a point only when it would come up again on another task and nothing in the project would catch it. A one-off slip is not a lesson, and most deliverables have none; then say nothing about it.
 
 List each lesson in the final report under `LESSONS`, in a line or two: what would happen again, and where it should live.
 
