@@ -69,6 +69,24 @@ def sub_tool(tool_id, command="", name="Bash"):
         {"type": "tool_use", "id": tool_id, "name": name, "input": {"command": command}}]}}
 
 
+def turn(prompt):
+    return {"type": "user", "message": {"content": prompt}}
+
+
+def say(text, end="2026-11-06T00:01:00Z"):
+    return {"type": "assistant", "timestamp": end, "message": {"content": [{"type": "text", "text": text}]}}
+
+
+def handback(tool_id, message, end="2026-11-06T00:01:00Z"):
+    return {"type": "assistant", "timestamp": end, "message": {"content": [
+        {"type": "tool_use", "id": tool_id, "name": "SubagentHandback", "input": {"message": message}}]}}
+
+
+def sub_result(tool_id):
+    return {"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": tool_id, "content": "output"}]}}
+
+
 class FixtureTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -987,6 +1005,69 @@ class EdgeCaseTests(unittest.TestCase):
             self.assertEqual((record["sub_model"], record["sub_turns"]), ("majority", 3))
             self.assertEqual((record["sub_input_tokens"], record["sub_output_tokens"]), (4, 5))
             self.assertEqual(record["sub_cache_creation_tokens"], 0)
+
+    def mine_agent_transcript(self, main, lines, agent="fable-advisor"):
+        """One call whose own transcript is on disk, found through its metadata file."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_session(root, [assistant("toolu_own", agent=agent), *main])
+            sub = root / "fake-project" / "synthetic" / "subagents"
+            sub.mkdir(parents=True)
+            (sub / "agent-own.meta.json").write_text(json.dumps({"toolUseId": "toolu_own"}))
+            (sub / "agent-own.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))
+            records, sessions, _ = lane_stats.mine(root)
+            path = root / "summary.md"
+            lane_stats.summary(path, records, sessions)
+            return records[0], sessions[0], path.read_text()
+
+    def test_handed_back_report_replaces_the_placeholder_in_the_main_transcript(self):
+        placeholder = notification("toolu_own", "This agent's report was delivered to you as a message.")
+        record, session, _ = self.mine_agent_transcript([placeholder], [
+            turn("Review this"), handback("h1", "STATUS: complete\nVERDICT: fix-first", "2026-11-06T00:01:30Z")])
+        self.assertEqual((record["status"], record["verdict"]), ("complete", "fix-first"))
+        self.assertTrue(record["result_found"])
+        self.assertEqual(record["duration_s"], 90)
+        self.assertEqual((record["notify_count"], record["notify_status"]), (1, "completed"))
+        self.assertEqual(session["verdict_sequence"], ["fix-first"])
+
+    def test_report_is_found_when_the_main_transcript_has_no_notification(self):
+        record, _, _ = self.mine_agent_transcript([], [turn("Review"), handback("h1", "VERDICT: ship")])
+        self.assertEqual((record["result_found"], record["verdict"]), (True, "ship"))
+        self.assertIsNone(record["notify_status"])
+
+    def test_every_ruling_of_a_resumed_reviewer_counts_once(self):
+        record, session, _ = self.mine_agent_transcript([notification("toolu_own", "VERDICT: fix-first")], [
+            turn("Review"), say("VERDICT: fix-first", "2026-11-06T00:01:00Z"),
+            turn("Re-review"), handback("h2", "VERDICT: fix-first", "2026-11-06T00:02:00Z"),
+            handback("h2", "VERDICT: fix-first", "2026-11-06T00:02:00Z"),
+            say("The report is delivered.", "2026-11-06T00:02:10Z"),
+            turn("Re-review again"), say("Checking the last fix.", "2026-11-06T00:03:00Z"), sub_result("t1"),
+            say("VERDICT: ship", "2026-11-06T00:04:00Z")])
+        self.assertEqual(session["verdict_sequence"], ["fix-first", "fix-first", "ship"])
+        self.assertEqual((record["verdict"], record["duration_s"]), ("ship", 240))
+
+    def test_text_without_report_fields_does_not_hide_an_earlier_report(self):
+        record, session, _ = self.mine_agent_transcript([], [
+            turn("Review"), say("VERDICT: fix-first"), turn("Re-review"), say("VERDICT: ship"),
+            sub_result("t1"), say("Cleaned up."), turn("Thanks"), say("Nothing more to add.")])
+        self.assertEqual(record["verdict"], "ship")
+        self.assertEqual(session["verdict_sequence"], ["fix-first", "ship"])
+
+    def test_main_transcript_report_stays_when_the_agent_transcript_has_none(self):
+        record, session, _ = self.mine_agent_transcript(
+            [notification("toolu_own", "VERDICT: ship")], [turn("Review"), say("Working on it.")])
+        self.assertEqual(record["verdict"], "ship")
+        self.assertEqual(session["verdict_sequence"], ["ship"])
+
+    def test_outside_voice_counts_apart_from_the_review_gate_and_the_lanes(self):
+        record, session, output = self.mine_agent_transcript([], [
+            turn("Decide"), handback("h1", "STATUS: complete\nVERDICT: revise")], agent="fable-advisor:astra-advisor")
+        self.assertEqual((record["agent_type"], record["verdict"]), ("astra-advisor", "revise"))
+        self.assertEqual(session["verdict_sequence"], [])
+        self.assertIn("### Outside-voice verdicts: astra-advisor (n=1)", output)
+        self.assertIn("| revise | 1 |", output)
+        self.assertIn("### Mode × final verdict (n=0)", output)
+        self.assertIn("### Spec reasoning (n=0)", output)
 
     def test_summary_buckets_and_model_families(self):
         lines = []

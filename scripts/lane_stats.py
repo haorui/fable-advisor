@@ -5,6 +5,10 @@ Only immediate project/*.jsonl files are main sessions. --since filters call
 start dates in UTC. Copied calls belong to the earliest occurrence (ties use
 the sorted file order); session statistics still describe each main file.
 Token totals measure the Claude subagent wrapper, not external Codex usage.
+
+Reports come from the agent's own transcript when it holds any. The main
+transcript often has only a placeholder for them, and lacks the later rulings
+of a resumed agent.
 """
 
 import argparse
@@ -18,7 +22,7 @@ import shlex
 
 AGENT_RE = re.compile(
     r"^(?:fable-advisor:)?"
-    r"(fable-advisor|sol-implementer|sonnet-implementer|claude-implementer|luna-implementer|opus-implementer)$"
+    r"(fable-advisor|astra-advisor|sol-implementer|sonnet-implementer|claude-implementer|luna-implementer|opus-implementer)$"
 )
 DIFF_RE = re.compile(
     r"(\d+) files? changed(?:, (\d+) insertions?\(\+\))?"
@@ -43,6 +47,7 @@ TOKEN_FIELDS = {
     "sub_cache_read_tokens": "cache_read_input_tokens",
     "sub_cache_creation_tokens": "cache_creation_input_tokens",
 }
+ADVISORS = {"fable-advisor", "astra-advisor"}
 SIZE_AGENTS = {"sol-implementer", "sonnet-implementer", "claude-implementer", "luna-implementer"}
 SIZE_FIELDS = ("size_files", "size_insertions", "size_deletions", "size_new_untracked")
 SIZE_SOURCES = ("delta", "delta-clean", "after-dirty", "after-only")
@@ -259,21 +264,14 @@ def scan_session(path, project, since, stats):
                                  xml_field(body, "status"))
 
     selected = []
-    verdicts = []
     for call in calls.values():
-        record = call["record"]
-        start = timestamp(record["start_ts"])
+        start = timestamp(call["record"]["start_ts"])
         if since and (start is None or start.date() < since):
             continue
-        end = timestamp(record["end_ts"])
-        if start and end:
-            record["duration_s"] = (end - start).total_seconds()
-        selected.append(record)
-        verdicts.extend(call["verdicts"])
+        selected.append(call)
     session = {
         "project": project, "session_id": path.stem, "takeovers": takeovers,
         "direct_markers": direct_markers,
-        "verdict_sequence": [value for _, value in sorted(verdicts, key=lambda item: item[0])],
     }
     return selected, session
 
@@ -601,8 +599,47 @@ def size_result(before, after, split):
     return result
 
 
+def has_report_field(text):
+    return any(field(text, label) is not None for label in REPORT_FIELDS.values())
+
+
+def scan_reports(lines, reports):
+    """Pass lines through, collecting each turn's report as (timestamp, text).
+
+    A turn's report is what it handed back, or else its last text with a
+    report field.
+    """
+    seen = set()
+    handed_back = False
+    last = None
+    for line in lines:
+        yield line
+        message = line.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+        if line.get("type") == "user" and not any(b.get("type") == "tool_result" for b in blocks):
+            if last and not handed_back:
+                reports.append(last)
+            handed_back, last = False, None
+        elif line.get("type") == "assistant":
+            for block in blocks:
+                args = block.get("input")
+                if (block.get("type") == "text" and isinstance(block.get("text"), str)
+                        and has_report_field(block["text"])):
+                    last = (line.get("timestamp"), block["text"])
+                elif (block.get("name") == "SubagentHandback" and isinstance(args, dict)
+                      and isinstance(args.get("message"), str)):
+                    handed_back = True
+                    if block.get("id") not in seen:
+                        seen.add(block.get("id"))
+                        reports.append((line.get("timestamp"), args["message"]))
+    if last and not handed_back:
+        reports.append(last)
+
+
 def scan_subagent(path, agent_type, stats):
     usage = None
+    reports = []
     models = Counter()
     pending = {}
     before = after = None
@@ -610,7 +647,7 @@ def scan_subagent(path, agent_type, stats):
     order = 0
     before_orders = [-1, -1]
     after_orders = [-1, -1]
-    for line in json_lines(path, stats):
+    for line in scan_reports(json_lines(path, stats), reports):
         if usage is None:
             usage = {key: 0 for key in SUB_FIELDS if key != "sub_model"}
         message = line.get("message")
@@ -663,32 +700,39 @@ def scan_subagent(path, agent_type, stats):
         usage["sub_model"] = models.most_common(1)[0][0] if models else None
         if agent_type in SIZE_AGENTS:
             usage.update(size_result(before, after, split))
-    return usage
+    return usage, reports
 
 
-def add_subagent_usage(records, root, stats):
+def add_subagent_data(calls, root, stats):
     by_session = defaultdict(list)
-    for record in records:
-        by_session[(record["project"], record["session_id"])].append(record)
-    for (project, session_id), calls in by_session.items():
+    for call in calls:
+        by_session[(call["record"]["project"], call["record"]["session_id"])].append(call)
+    for (project, session_id), group in by_session.items():
         directory = root / project / session_id / "subagents"
-        missing_ids = {record["tool_use_id"]: record for record in calls if record["agent_id"] is None}
+        missing_ids = {call["record"]["tool_use_id"]: call["record"] for call in group
+                       if call["record"]["agent_id"] is None}
         if missing_ids:
             for path in sorted(directory.glob("agent-*.meta.json")):
                 tool_id = meta_tool_id(path, stats)
                 if tool_id in missing_ids:
                     missing_ids[tool_id]["agent_id"] = path.name[len("agent-"):-len(".meta.json")]
-        usage_cache = {}
-        for record in calls:
+        cache = {}
+        for call in group:
+            record = call["record"]
             agent_id = record["agent_id"]
             if not agent_id or Path(agent_id).name != agent_id or "\\" in agent_id:
                 continue
             cache_key = (agent_id, record["agent_type"])
-            if cache_key not in usage_cache:
-                usage_cache[cache_key] = scan_subagent(
+            if cache_key not in cache:
+                cache[cache_key] = scan_subagent(
                     directory / ("agent-" + agent_id + ".jsonl"), record["agent_type"], stats)
-            if usage_cache[cache_key] is not None:
-                record.update(usage_cache[cache_key])
+            usage, reports = cache[cache_key]
+            if usage is not None:
+                record.update(usage)
+            if reports:
+                call["verdicts"].clear()
+                for end_ts, report in reports:
+                    apply_report(call, report, end_ts, record["notify_status"])
 
 
 def percentile(values, fraction):
@@ -760,7 +804,7 @@ def summary(path, records, sessions):
                "Duration p50 (s)", "Duration p90 (s)", "Token n", "Sub tokens p50"], rows)
 
         stream.write("## 3. Implementer calls\n\n")
-        implementers = [r for r in records if r["agent_type"] != "fable-advisor"]
+        implementers = [r for r in records if r["agent_type"] not in ADVISORS]
         reasoning = Counter(r["spec_reasoning"] or "missing" for r in implementers)
         table(stream, "Spec reasoning", len(implementers), ["Reasoning", "Count"], sorted(reasoning.items()))
         measured_agents = [r for r in implementers if r["agent_type"] in SIZE_AGENTS]
@@ -831,6 +875,9 @@ def summary(path, records, sessions):
         table(stream, "Verdict null rate among advisor calls with results", len(found),
               ["Metric", "Count", "Rate"],
               [("no verdict", missing, f"{missing / len(found):.1%}" if found else None)])
+        consults = [r for r in records if r["agent_type"] == "astra-advisor"]
+        table(stream, "Outside-voice verdicts: astra-advisor", len(consults), ["Verdict", "Count"],
+              sorted(Counter(r["verdict"] or "missing" for r in consults).items()))
 
         stream.write("## 5. Per-session totals\n\n")
         table(stream, "Markers by session", len(sessions),
@@ -848,20 +895,30 @@ def mine(projects_root, project_filter=None, since=None):
     stats = {"files_scanned": 0}
     calls = {}
     sessions = []
+    session_calls = []
     for project in sorted(projects_root.iterdir()):
         if not project.is_dir() or (project_filter and not project_filter.search(project.name)):
             continue
         for path in sorted(project.glob("*.jsonl")):
-            records, session = scan_session(path, project.name, since, stats)
-            if records:
+            selected, session = scan_session(path, project.name, since, stats)
+            if selected:
                 sessions.append(session)
-            for record in records:
+                session_calls.append(selected)
+            for call in selected:
+                record = call["record"]
                 tool_id = record["tool_use_id"]
-                if tool_id not in calls or time_key(record["start_ts"]) < time_key(calls[tool_id]["start_ts"]):
-                    calls[tool_id] = record
-    records = sorted(calls.values(), key=lambda r: (time_key(r["start_ts"]), r["tool_use_id"]))
-    add_subagent_usage(records, projects_root, stats)
+                if tool_id not in calls or time_key(record["start_ts"]) < time_key(calls[tool_id]["record"]["start_ts"]):
+                    calls[tool_id] = call
+    add_subagent_data(calls.values(), projects_root, stats)
+    for session, selected in zip(sessions, session_calls):
+        verdicts = [verdict for call in selected for verdict in call["verdicts"]]
+        session["verdict_sequence"] = [value for _, value in sorted(verdicts, key=lambda item: item[0])]
+    records = sorted((call["record"] for call in calls.values()),
+                     key=lambda r: (time_key(r["start_ts"]), r["tool_use_id"]))
     for record in records:
+        start, end = timestamp(record["start_ts"]), timestamp(record["end_ts"])
+        if start and end:
+            record["duration_s"] = (end - start).total_seconds()
         for key, value in record.items():
             if isinstance(value, str) and key not in UNCAPPED_FIELDS:
                 record[key] = value[:120 if key == "description" else 32]
